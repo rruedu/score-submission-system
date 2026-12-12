@@ -1,13 +1,13 @@
 import Swal from 'sweetalert2';
 import { getErrorMessage } from '../app/errors.js';
 
-const PURPLE_PRIMARY = '#9333ea';
+const PURPLE_PRIMARY = '#7c3aed';
 const NEUTRAL_CANCEL = '#64748b';
 
-let activeLoadingId = 0;
+let activePopupId = 0;
 
-export function showLoadingPopup(title = 'กำลังดำเนินการ...'): void {
-  const loadingId = ++activeLoadingId;
+export function showLoading(title = 'กำลังดำเนินการ...'): void {
+  const popupId = ++activePopupId;
   void Swal.fire({
     title,
     allowOutsideClick: false,
@@ -17,7 +17,7 @@ export function showLoadingPopup(title = 'กำลังดำเนินก�
       popup: 'swal-purple-popup',
     },
     didOpen: (popup) => {
-      if (loadingId !== activeLoadingId) {
+      if (popupId !== activePopupId) {
         if (popup === Swal.getPopup() && Swal.isVisible()) {
           Swal.close();
         }
@@ -28,8 +28,8 @@ export function showLoadingPopup(title = 'กำลังดำเนินก�
   });
 }
 
-export function closePopup(): void {
-  activeLoadingId += 1;
+export function closeLoading(): void {
+  activePopupId += 1;
   Swal.close();
 }
 
@@ -37,16 +37,16 @@ export async function withLoadingPopup<T>(
   title: string,
   task: () => Promise<T>,
 ): Promise<T> {
-  showLoadingPopup(title);
+  showLoading(title);
   try {
     return await task();
   } finally {
-    closePopup();
+    closeLoading();
   }
 }
 
 export function showSuccessToast(title: string): void {
-  activeLoadingId += 1;
+  activePopupId += 1;
   void Swal.fire({
     toast: true,
     position: 'top-end',
@@ -65,7 +65,7 @@ export async function showErrorModal(
   message: string,
   title = 'เกิดข้อผิดพลาด',
 ): Promise<void> {
-  activeLoadingId += 1;
+  activePopupId += 1;
   await Swal.fire({
     icon: 'error',
     title,
@@ -83,7 +83,7 @@ export async function confirmDialog(
   text?: string,
   confirmButtonText = 'ยืนยัน',
 ): Promise<boolean> {
-  activeLoadingId += 1;
+  activePopupId += 1;
   const result = await Swal.fire({
     icon: 'question',
     title,

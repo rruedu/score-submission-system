@@ -1,6 +1,6 @@
 :root {
   --purple-700: #7e22ce;
-  --purple-600: #9333ea;
+  --purple-600: #7c3aed;
   --pink-600: #db2777;
   --pink-700: #be185d;
   --surface-bg: #faf5ff;
@@ -145,7 +145,7 @@ body {
 .btn-primary {
   background: linear-gradient(135deg, var(--purple-600) 0%, var(--pink-600) 100%);
   color: #ffffff;
-  box-shadow: 0 3px 10px rgba(147, 51, 234, 0.25);
+  box-shadow: 0 3px 10px rgba(124, 58, 237, 0.25);
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -514,7 +514,8 @@ body {
     border-color: #374151;
   }
 
-  .slip-school-name {
+  .slip-school-name,
+  .school-name-title {
     color: #000000;
   }
 

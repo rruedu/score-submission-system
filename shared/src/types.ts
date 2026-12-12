@@ -211,3 +211,26 @@ export class ApiError extends Error {
 export type ApiResponse<T> =
   | { ok: true; data: T }
   | { ok: false; error: ApiErrorPayload };
+
+/** Validates an optional school logo Data URL across GAS and in-memory clients. */
+export function validateSchoolLogoDataUrl(
+  logoDataUrl: string | null,
+): string | null {
+  if (logoDataUrl === null || logoDataUrl.trim() === '') {
+    return null;
+  }
+  const trimmed = logoDataUrl.trim();
+  if (!/^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,/i.test(trimmed)) {
+    throw new ApiError(
+      'VALIDATION_ERROR',
+      'รูปแบบรูปภาพโลโก้ไม่ถูกต้อง (รองรับ PNG, JPG, WebP, GIF, SVG)',
+    );
+  }
+  if (trimmed.length >= SCHOOL_LOGO_MAX_DATA_URL_LENGTH) {
+    throw new ApiError(
+      'VALIDATION_ERROR',
+      'ขนาดไฟล์โลโก้ใหญ่เกินกว่าที่ Google Sheets รองรับ กรุณาใช้รูปที่เล็กลง',
+    );
+  }
+  return trimmed;
+}

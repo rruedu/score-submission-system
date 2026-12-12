@@ -51,7 +51,8 @@ describe('Teacher Teaching Assignment Setup UI', () => {
 
     await user.click(await screen.findByRole('button', { name: 'รายวิชาที่สอน' }));
 
-    await user.selectOptions(await screen.findByLabelText('ชั้น / ห้องเรียน'), 'ม.1::1');
+    await screen.findByRole('option', { name: /ม\.1\/1/ });
+    await user.selectOptions(screen.getByLabelText('ชั้น / ห้องเรียน'), 'ม.1::1');
     await user.type(screen.getByLabelText('รหัสวิชา'), 'ว21101');
     await user.type(screen.getByLabelText('ชื่อวิชา'), 'วิทยาศาสตร์ 1');
 

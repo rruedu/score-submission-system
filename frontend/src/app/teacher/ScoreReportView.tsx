@@ -9,6 +9,7 @@ import {
 } from '@shared/index.js';
 import { sumVisibleScores } from '../../utils/scoreSummary.js';
 import { getErrorMessage } from '../errors.js';
+import { SchoolBrandBlock, SchoolLogoImg } from '../SchoolBrandHeader.js';
 import { useAcademicTerms } from '../useAcademicTerms.js';
 
 interface ScoreReportViewProps {
@@ -249,20 +250,12 @@ export function ScoreReportView({
       ) : mode === 'class' ? (
         <section className="card print-area">
           <div className="report-header">
-            {(schoolProfile.logoDataUrl || schoolProfile.schoolName) && (
-              <div className="report-school-banner">
-                {schoolProfile.logoDataUrl && (
-                  <img
-                    src={schoolProfile.logoDataUrl}
-                    alt="โลโก้โรงเรียน"
-                    className="school-logo-print"
-                  />
-                )}
-                {schoolProfile.schoolName && (
-                  <strong>{schoolProfile.schoolName}</strong>
-                )}
-              </div>
-            )}
+            <SchoolBrandBlock
+              schoolProfile={schoolProfile}
+              containerClassName="report-school-banner"
+              logoClassName="school-logo-print"
+              nameClassName="school-name-title"
+            />
             <h3>
               รายงานผลคะแนนทั้งห้อง: {detail.assignment.subjectCode}{' '}
               {detail.assignment.subjectName}
@@ -315,13 +308,10 @@ export function ScoreReportView({
             return (
               <article key={student.studentId} className="slip-card">
                 <div className="slip-school-header">
-                  {schoolProfile.logoDataUrl && (
-                    <img
-                      src={schoolProfile.logoDataUrl}
-                      alt="โลโก้โรงเรียน"
-                      className="school-logo-sm"
-                    />
-                  )}
+                  <SchoolLogoImg
+                    logoDataUrl={schoolProfile.logoDataUrl}
+                    className="school-logo-sm"
+                  />
                   <div>
                     {schoolProfile.schoolName && (
                       <div className="slip-school-name">

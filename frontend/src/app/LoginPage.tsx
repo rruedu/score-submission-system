@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import type { SchoolProfile } from '@shared/index.js';
 import { showErrorModal } from '../utils/popup.js';
+import { SchoolBrandBlock } from './SchoolBrandHeader.js';
 import { getErrorMessage } from './errors.js';
 
 interface LoginPageProps {
@@ -32,20 +33,12 @@ export function LoginPage({ schoolProfile, onLogin }: LoginPageProps) {
   return (
     <main className="auth-layout">
       <section className="card auth-card" aria-labelledby="login-heading">
-        {(schoolProfile.logoDataUrl || schoolProfile.schoolName) && (
-          <div className="school-auth-header">
-            {schoolProfile.logoDataUrl && (
-              <img
-                src={schoolProfile.logoDataUrl}
-                alt="โลโก้โรงเรียน"
-                className="school-logo-lg"
-              />
-            )}
-            {schoolProfile.schoolName && (
-              <div className="school-name-title">{schoolProfile.schoolName}</div>
-            )}
-          </div>
-        )}
+        <SchoolBrandBlock
+          schoolProfile={schoolProfile}
+          containerClassName="school-auth-header"
+          logoClassName="school-logo-lg"
+          nameClassName="school-name-title"
+        />
 
         <h1 id="login-heading">ระบบส่งผลคะแนน</h1>
         <p className="subtitle">เข้าสู่ระบบสำหรับครูและแอดมิน</p>

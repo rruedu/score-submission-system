@@ -160,11 +160,14 @@ export function TeacherAssignmentsView({
 
   const handleViewRoster = async (assignmentId: string) => {
     setErrorMessage(null);
-    try {
-      const detail = await api.getTeachingAssignmentDetail(token, assignmentId);
+    const detail = await runWithPopup({
+      loadingTitle: 'กำลังโหลดข้อมูลนักเรียน...',
+      errorFallback: 'โหลดข้อมูลนักเรียนไม่สำเร็จ',
+      onError: setErrorMessage,
+      task: () => api.getTeachingAssignmentDetail(token, assignmentId),
+    });
+    if (detail) {
       setSelectedDetail(detail);
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'โหลดข้อมูลนักเรียนไม่สำเร็จ'));
     }
   };
 

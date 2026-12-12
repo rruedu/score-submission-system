@@ -3,7 +3,7 @@ import {
   ApiError,
   GRADING_PERIOD_LABELS,
   GRADING_PERIOD_ORDER,
-  SCHOOL_LOGO_MAX_DATA_URL_LENGTH,
+  validateSchoolLogoDataUrl,
   type AcademicTerm,
   type AccountRole,
   type AdminAssignmentRow,
@@ -950,15 +950,10 @@ export function createInMemoryApiClient(
 
     async updateSchoolProfile(input) {
       requireAdmin(input.token);
-      if (
-        input.logoDataUrl &&
-        input.logoDataUrl.length > SCHOOL_LOGO_MAX_DATA_URL_LENGTH
-      ) {
-        throw new ApiError('VALIDATION_ERROR', 'ขนาดโลโก้ใหญ่เกินกำหนด');
-      }
+      const logoDataUrl = validateSchoolLogoDataUrl(input.logoDataUrl);
       schoolProfile = {
         schoolName: input.schoolName.trim(),
-        logoDataUrl: input.logoDataUrl ? input.logoDataUrl.trim() : null,
+        logoDataUrl,
       };
       return { ...schoolProfile };
     },

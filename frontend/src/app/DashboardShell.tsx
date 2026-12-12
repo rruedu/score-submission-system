@@ -6,6 +6,7 @@ import type {
 } from '@shared/index.js';
 import { confirmDialog } from '../utils/popup.js';
 import { ChangePasswordForm } from './ChangePasswordForm.js';
+import { SchoolLogoImg } from './SchoolBrandHeader.js';
 import { AdminDashboardView } from './admin/AdminDashboardView.js';
 import { SchoolSettingsView } from './admin/SchoolSettingsView.js';
 import { StudentRosterView } from './admin/StudentRosterView.js';
@@ -67,22 +68,29 @@ export function DashboardShell({
   const navItems = account.role === 'admin' ? ADMIN_NAV : TEACHER_NAV;
   const roleLabel = account.role === 'admin' ? 'แอดมิน' : 'ครู';
 
+  const confirmLeaveIfUnsaved = async () => {
+    if (activeSection !== 'scores' || !hasUnsavedGridChanges) {
+      return true;
+    }
+    return confirmDialog(
+      'มีการแก้ไขคะแนนที่ยังไม่บันทึก',
+      'ต้องการออกจากหน้านี้โดยไม่บันทึกหรือไม่?',
+      'ออกจากหน้านี้',
+    );
+  };
+
   const navigateTo = async (nextSection: string) => {
-    if (
-      activeSection === 'scores' &&
-      nextSection !== 'scores' &&
-      hasUnsavedGridChanges
-    ) {
-      const ok = await confirmDialog(
-        'มีการแก้ไขคะแนนที่ยังไม่บันทึก',
-        'ต้องการออกจากหน้านี้โดยไม่บันทึกหรือไม่?',
-        'ออกจากหน้านี้',
-      );
-      if (!ok) {
-        return;
-      }
+    if (nextSection !== 'scores' && !(await confirmLeaveIfUnsaved())) {
+      return;
     }
     setActiveSection(nextSection);
+  };
+
+  const handleLogoutClick = async () => {
+    if (!(await confirmLeaveIfUnsaved())) {
+      return;
+    }
+    await onLogout();
   };
 
   const renderContent = () => {
@@ -180,13 +188,10 @@ export function DashboardShell({
     <div className="app-shell">
       <header className="topbar">
         <div className="brand">
-          {schoolProfile.logoDataUrl && (
-            <img
-              src={schoolProfile.logoDataUrl}
-              alt="โลโก้โรงเรียน"
-              className="school-logo-sm"
-            />
-          )}
+          <SchoolLogoImg
+            logoDataUrl={schoolProfile.logoDataUrl}
+            className="school-logo-sm"
+          />
           <div>
             <strong>ระบบส่งผลคะแนน</strong>
             {schoolProfile.schoolName && (
@@ -211,7 +216,7 @@ export function DashboardShell({
           <button
             type="button"
             className="btn-secondary"
-            onClick={() => void onLogout()}
+            onClick={() => void handleLogoutClick()}
           >
             ออกจากระบบ
           </button>

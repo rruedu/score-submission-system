@@ -1,6 +1,5 @@
 import {
-  ApiError,
-  SCHOOL_LOGO_MAX_DATA_URL_LENGTH,
+  validateSchoolLogoDataUrl,
   type SchoolProfile,
   type UpdateSchoolProfileInput,
 } from '@shared/index.js';
@@ -13,26 +12,6 @@ import { SHEET_HEADERS } from './sheetStore.js';
 
 const KEY_SCHOOL_NAME = 'school_name';
 const KEY_LOGO_DATA_URL = 'logo_data_url';
-
-function validateLogoDataUrl(logoDataUrl: string | null): string | null {
-  if (logoDataUrl === null || logoDataUrl.trim() === '') {
-    return null;
-  }
-  const trimmed = logoDataUrl.trim();
-  if (!/^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,/i.test(trimmed)) {
-    throw new ApiError(
-      'VALIDATION_ERROR',
-      'รูปแบบรูปภาพโลโก้ไม่ถูกต้อง (รองรับ PNG, JPG, WebP, GIF, SVG)',
-    );
-  }
-  if (trimmed.length > SCHOOL_LOGO_MAX_DATA_URL_LENGTH) {
-    throw new ApiError(
-      'VALIDATION_ERROR',
-      'ขนาดไฟล์โลโก้ใหญ่เกินกว่าที่ Google Sheets รองรับ กรุณาใช้รูปที่เล็กลง',
-    );
-  }
-  return trimmed;
-}
 
 export function createSchoolProfileService(ctx: ServiceContext) {
   const upsertSetting = (key: string, value: string, nowIso: string) => {
@@ -70,7 +49,7 @@ export function createSchoolProfileService(ctx: ServiceContext) {
         ctx.store.ensureSheet('Settings', SHEET_HEADERS.Settings);
 
         const schoolName = input.schoolName.trim();
-        const logoDataUrl = validateLogoDataUrl(input.logoDataUrl);
+        const logoDataUrl = validateSchoolLogoDataUrl(input.logoDataUrl);
         const nowIso = ctx.clock.now().toISOString();
 
         upsertSetting(KEY_SCHOOL_NAME, schoolName, nowIso);
@@ -79,7 +58,7 @@ export function createSchoolProfileService(ctx: ServiceContext) {
         appendAuditLog(
           ctx,
           adminRow.user_id ?? '',
-          'UPDATE_SCHOOL_PROFILE',
+          'UPDATE_SCHOOL_SETTINGS',
           'Settings',
           { schoolName, hasLogo: Boolean(logoDataUrl) },
           nowIso,

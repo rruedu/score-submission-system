@@ -108,7 +108,7 @@ describe('School Profile Settings API', () => {
     });
     expect(cleared.logoDataUrl).toBeNull();
     expect(
-      store.getRows('AuditLogs').some((r) => r.action_type === 'UPDATE_SCHOOL_PROFILE'),
+      store.getRows('AuditLogs').some((r) => r.action_type === 'UPDATE_SCHOOL_SETTINGS'),
     ).toBe(true);
   });
 });

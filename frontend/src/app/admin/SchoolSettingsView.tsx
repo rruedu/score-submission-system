@@ -2,9 +2,8 @@ import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import type { ApiClient, SchoolProfile } from '@shared/index.js';
 import { resizeLogoImageToDataUrl } from '../../utils/imageResize.js';
 import {
+  runWithPopup,
   showErrorModal,
-  showSuccessToast,
-  withLoadingPopup,
 } from '../../utils/popup.js';
 import { getErrorMessage } from '../errors.js';
 
@@ -51,20 +50,20 @@ export function SchoolSettingsView({
   const handleSave = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setErrorMessage(null);
-    try {
-      const updated = await withLoadingPopup('กำลังบันทึกข้อมูลโรงเรียน...', () =>
+    const updated = await runWithPopup({
+      loadingTitle: 'กำลังบันทึกข้อมูลโรงเรียน...',
+      successTitle: 'บันทึกข้อมูลโรงเรียนเรียบร้อยแล้ว',
+      errorFallback: 'บันทึกข้อมูลโรงเรียนไม่สำเร็จ',
+      onError: setErrorMessage,
+      task: () =>
         api.updateSchoolProfile({
           token,
           schoolName,
           logoDataUrl,
         }),
-      );
+    });
+    if (updated) {
       onProfileUpdated(updated);
-      showSuccessToast('บันทึกข้อมูลโรงเรียนเรียบร้อยแล้ว');
-    } catch (error) {
-      const msg = getErrorMessage(error, 'บันทึกข้อมูลโรงเรียนไม่สำเร็จ');
-      setErrorMessage(msg);
-      await showErrorModal(msg);
     }
   };
 
