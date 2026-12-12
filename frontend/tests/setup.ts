@@ -23,8 +23,10 @@ beforeAll(() => {
   window.scrollTo = () => {};
 });
 
-afterEach(() => {
+afterEach(async () => {
   Swal.close();
   cleanup();
   window.localStorage.clear();
+  // Drain SweetAlert2's internal 10ms SHOW_CLASS_TIMEOUT before Vitest tears down jsdom.
+  await new Promise((resolve) => setTimeout(resolve, 25));
 });
