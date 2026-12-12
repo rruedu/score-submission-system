@@ -1,4 +1,5 @@
 import type { SchoolProfile } from '@shared/index.js';
+import { GraduationCapIcon } from './Icons.js';
 
 interface SchoolLogoImgProps {
   logoDataUrl: string | null;
@@ -11,6 +12,22 @@ export function SchoolLogoImg({ logoDataUrl, className }: SchoolLogoImgProps) {
     return null;
   }
   return <img src={logoDataUrl} alt="โลโก้โรงเรียน" className={className} />;
+}
+
+interface BrandLogoBadgeProps {
+  logoDataUrl: string | null;
+  size?: 'md' | 'lg';
+}
+
+/** Shared gradient brand emblem showing uploaded School Logo or graduation-cap icon fallback. */
+export function BrandLogoBadge({
+  logoDataUrl,
+  size = 'md',
+}: BrandLogoBadgeProps) {
+  if (logoDataUrl) {
+    return <SchoolLogoImg logoDataUrl={logoDataUrl} className="brand-logo-img" />;
+  }
+  return <GraduationCapIcon className={size === 'lg' ? 'ui-icon-lg' : 'ui-icon'} />;
 }
 
 interface SchoolBrandBlockProps {

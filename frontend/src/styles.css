@@ -412,7 +412,7 @@ body {
   color: #ffffff;
   font-weight: 600;
   transform: none;
-  box-shadow: 0 6px 16px rgba(168, 85, 247, 0.28);
+  box-shadow: 0 4px 12px rgba(168, 85, 247, 0.25);
 }
 
 .nav-icon-purple {
@@ -591,6 +591,12 @@ body {
 .period-kpi-locked {
   border-color: #fbcfe8;
   background: #fdf2f8;
+}
+
+.period-kpi-header {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
 }
 
 .period-kpi-label {
@@ -1130,6 +1136,9 @@ body {
     border-color: #000000 !important;
   }
 
+  .paper-canvas .subtitle,
+  .paper-canvas .school-name-title,
+  .paper-canvas .slip-school-name,
   .slip-school-name,
   .school-name-title {
     color: #000000 !important;

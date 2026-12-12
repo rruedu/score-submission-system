@@ -1,8 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import type { SchoolProfile } from '@shared/index.js';
 import { showErrorModal } from '../utils/popup.js';
-import { GraduationCapIcon } from './Icons.js';
-import { SchoolLogoImg } from './SchoolBrandHeader.js';
+import { BrandLogoBadge } from './SchoolBrandHeader.js';
 import { getErrorMessage } from './errors.js';
 
 interface LoginPageProps {
@@ -36,14 +35,7 @@ export function LoginPage({ schoolProfile, onLogin }: LoginPageProps) {
       <section className="card auth-card" aria-labelledby="login-heading">
         <div className="school-auth-header">
           <div className="brand-logo-box brand-logo-box-lg bg-gradient-flow">
-            {schoolProfile.logoDataUrl ? (
-              <SchoolLogoImg
-                logoDataUrl={schoolProfile.logoDataUrl}
-                className="brand-logo-img"
-              />
-            ) : (
-              <GraduationCapIcon className="ui-icon-lg" />
-            )}
+            <BrandLogoBadge logoDataUrl={schoolProfile.logoDataUrl} size="lg" />
           </div>
           <div className="brand-title-row">
             <span className="brand-title text-gradient-flow">SCORE FLOW</span>

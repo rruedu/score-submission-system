@@ -53,7 +53,7 @@ describe('EDU FLOW-inspired Shell, Home Overview, and Paper-Canvas Preview', () 
 
     expect(await screen.findByText('สถานะช่วงคะแนนภาคเรียนปัจจุบัน')).toBeInTheDocument();
     expect(await screen.findByText('ก่อนกลางภาค')).toBeInTheDocument();
-    expect(screen.getByText('เปิดให้กรอก')).toBeInTheDocument();
+    expect(screen.getByText('เปิดรับ')).toBeInTheDocument();
     expect(screen.getByText('ปลายภาค')).toBeInTheDocument();
     expect(screen.getAllByText('ยังไม่เปิด').length).toBe(3);
 
@@ -85,7 +85,7 @@ describe('EDU FLOW-inspired Shell, Home Overview, and Paper-Canvas Preview', () 
 
     // Teacher shortcut card navigates to Teaching Assignments
     await user.click(
-      screen.getByRole('button', { name: /ตั้งค่ารายวิชาและคะแนนเต็ม/ }),
+      screen.getByRole('button', { name: /ตั้งค่ารายวิชาที่สอน/ }),
     );
     expect(
       await screen.findByRole('heading', { name: 'รายวิชาที่สอน' }),

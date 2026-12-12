@@ -17,6 +17,7 @@ import {
   StudentsIcon,
   UsersGearIcon,
 } from './Icons.js';
+import type { DashboardSection } from './DashboardShell.js';
 import { useAcademicTerms } from './useAcademicTerms.js';
 
 interface HomeOverviewViewProps {
@@ -24,51 +25,51 @@ interface HomeOverviewViewProps {
   token: string;
   account: AuthenticatedAccount;
   schoolProfile: SchoolProfile;
-  onNavigate: (section: string) => void;
+  onNavigate: (section: DashboardSection) => void;
 }
 
 const STATUS_META: Record<
   GradingPeriodStatus,
   { label: string; className: string }
 > = {
-  open: { label: 'เปิดให้กรอก', className: 'badge badge-open' },
-  locked: { label: 'ล็อกแล้ว', className: 'badge badge-warn' },
+  open: { label: 'เปิดรับ', className: 'badge badge-open' },
+  locked: { label: 'ปิดรับแล้ว', className: 'badge badge-warn' },
   hidden: { label: 'ยังไม่เปิด', className: 'badge badge-muted' },
 };
 
 const ADMIN_SHORTCUTS = [
   {
-    section: 'terms',
-    title: 'เปิด–ปิดช่วงคะแนนและภาคเรียน',
-    description: 'สร้างภาคเรียนและกำหนดสถานะเปิดกรอกหรือล็อกคะแนนทั้ง 4 ช่วง',
+    section: 'terms' as const,
+    title: 'เปิด–ปิดภาคเรียนและช่วงคะแนน',
+    description: 'สร้างภาคเรียนและกำหนดสถานะเปิดรับหรือปิดรับช่วงคะแนนทั้ง 4 ช่วง',
     accent: 'shortcut-icon-purple',
     Icon: CalendarCheckIcon,
   },
   {
-    section: 'students',
-    title: 'อัปเดตทะเบียนนักเรียนกลาง',
-    description: 'นำเข้าข้อมูลนักเรียนรายห้องจาก Excel/CSV หรือแก้ไขสถานะนักเรียน',
+    section: 'students' as const,
+    title: 'จัดการทะเบียนนักเรียนกลาง',
+    description: 'นำเข้าข้อมูลนักเรียนรายห้องจาก Excel/CSV หรือปรับปรุงสถานะนักเรียน',
     accent: 'shortcut-icon-pink',
     Icon: StudentsIcon,
   },
   {
-    section: 'dashboard',
-    title: 'ติดตามความคืบหน้าและส่งออก',
-    description: 'ดูสถานะส่งคะแนนทุกวิชา ปลดล็อกเฉพาะรายวิชา และส่งออกไฟล์สรุป',
+    section: 'dashboard' as const,
+    title: 'แดชบอร์ดติดตามและส่งออกข้อมูล',
+    description: 'ดูสถานะส่งคะแนนทุกรายวิชาที่สอน ปลดล็อกเฉพาะรายวิชาที่สอน และส่งออกไฟล์สรุป',
     accent: 'shortcut-icon-emerald',
     Icon: ChartPieIcon,
   },
   {
-    section: 'teachers',
-    title: 'จัดการบัญชีผู้สอน',
-    description: 'สร้างบัญชีครู นำเข้าชุดรายชื่อผู้สอน และรีเซ็ตรหัสผ่าน',
+    section: 'teachers' as const,
+    title: 'สร้างและจัดการบัญชีครู',
+    description: 'สร้างบัญชีครู นำเข้าข้อมูลครู และรีเซ็ตรหัสผ่าน',
     accent: 'shortcut-icon-indigo',
     Icon: UsersGearIcon,
   },
   {
-    section: 'school',
-    title: 'กำหนดโลโก้และชื่อโรงเรียน',
-    description: 'อัปโหลดตราโรงเรียนสำหรับแสดงบนหัวเว็บและหัวรายงานสั่งพิมพ์',
+    section: 'school' as const,
+    title: 'อัปโหลดโลโก้และตั้งค่าโรงเรียน',
+    description: 'ตั้งค่าข้อมูลโรงเรียนและตราโรงเรียนสำหรับแสดงบนหน้าเว็บและหัวรายงานคะแนน',
     accent: 'shortcut-icon-amber',
     Icon: BuildingSchoolIcon,
   },
@@ -76,22 +77,22 @@ const ADMIN_SHORTCUTS = [
 
 const TEACHER_SHORTCUTS = [
   {
-    section: 'assignments',
-    title: 'ตั้งค่ารายวิชาและคะแนนเต็ม',
-    description: 'เลือกระดับชั้น/ห้องเรียน กำหนดรหัสวิชา และตั้งสัดส่วนคะแนน 4 ช่วงรวม 100',
+    section: 'assignments' as const,
+    title: 'ตั้งค่ารายวิชาที่สอน',
+    description: 'เลือกระดับชั้น/ห้องเรียน กำหนดรหัสและชื่อรายวิชาที่สอน พร้อมคะแนนเต็ม 4 ช่วงรวม 100',
     accent: 'shortcut-icon-purple',
     Icon: BookOpenIcon,
   },
   {
-    section: 'scores',
-    title: 'เข้าสู่ตารางกรอกและนำเข้าคะแนน',
-    description: 'กรอกคะแนนแบบตารางออนไลน์ ดาวน์โหลดฟอร์ม หรืออัปโหลดไฟล์ตรวจสอบอัตโนมัติ',
+    section: 'scores' as const,
+    title: 'เปิดตารางกรอกและนำเข้าคะแนน',
+    description: 'กรอกคะแนนแบบตารางออนไลน์ ดาวน์โหลดแบบฟอร์ม หรืออัปโหลดไฟล์ตรวจสอบอัตโนมัติ',
     accent: 'shortcut-icon-pink',
     Icon: GridEditIcon,
   },
   {
-    section: 'reports',
-    title: 'ออกรายงานคะแนนและใบแจ้งผล',
+    section: 'reports' as const,
+    title: 'ดูพรีวิวและพิมพ์รายงานคะแนน',
     description: 'ดูพรีวิวกระดาษ A4 และสั่งพิมพ์สรุปทั้งห้องหรือใบแจ้งคะแนนรายบุคคล',
     accent: 'shortcut-icon-emerald',
     Icon: PrinterIcon,
@@ -106,14 +107,15 @@ export function HomeOverviewView({
   onNavigate,
 }: HomeOverviewViewProps) {
   const { terms, termsLoading } = useAcademicTerms(api, token);
-  const activeTerm = terms.find((t) => t.isActive) ?? terms[0] ?? null;
-  const roleLabel = account.role === 'admin' ? 'แอดมิน' : 'ครู';
-  const shortcuts = account.role === 'admin' ? ADMIN_SHORTCUTS : TEACHER_SHORTCUTS;
+  const displayTerm = terms.find((t) => t.isActive) ?? terms[0] ?? null;
+  const isAdmin = account.role === 'admin';
+  const roleLabel = isAdmin ? 'แอดมิน' : 'ครู';
+  const shortcuts = isAdmin ? ADMIN_SHORTCUTS : TEACHER_SHORTCUTS;
 
-  const visiblePeriods = activeTerm
-    ? account.role === 'admin'
+  const visiblePeriods = displayTerm
+    ? isAdmin
       ? GRADING_PERIOD_ORDER.map((periodKey) => {
-          const found = activeTerm.periodControls.find(
+          const found = displayTerm.periodControls.find(
             (p) => p.periodKey === periodKey,
           );
           return {
@@ -121,11 +123,11 @@ export function HomeOverviewView({
             status: (found?.status ?? 'hidden') as GradingPeriodStatus,
           };
         })
-      : activeTerm.periodControls
+      : displayTerm.periodControls
           .filter((p) => p.status !== 'hidden')
           .map((p) => ({
             periodKey: p.periodKey,
-            status: (activeTerm.isActive ? p.status : 'locked') as GradingPeriodStatus,
+            status: (displayTerm.isActive ? p.status : 'locked') as GradingPeriodStatus,
           }))
     : [];
 
@@ -134,11 +136,11 @@ export function HomeOverviewView({
       <section className="hero-banner bg-gradient-flow">
         <div className="hero-content">
           <div className="hero-eyebrow">
-            <span>{schoolProfile.schoolName || 'ระบบส่งผลคะแนนวิชาการ'}</span>
-            {activeTerm && (
+            <span>{schoolProfile.schoolName || 'ระบบส่งผลคะแนน'}</span>
+            {displayTerm && (
               <span className="hero-term-pill">
-                ภาคเรียน {activeTerm.displayLabel}
-                {activeTerm.isActive ? ' (ปัจจุบัน)' : ''}
+                ภาคเรียน {displayTerm.displayLabel}
+                {displayTerm.isActive ? ' (ปัจจุบัน)' : ''}
               </span>
             )}
           </div>
@@ -152,16 +154,20 @@ export function HomeOverviewView({
       <section className="card">
         <div className="row-between">
           <div>
-            <h2 className="section-title">สถานะช่วงคะแนนภาคเรียนปัจจุบัน</h2>
+            <h2 className="section-title">
+              {displayTerm && !displayTerm.isActive
+                ? 'สถานะช่วงคะแนนภาคเรียนล่าสุด'
+                : 'สถานะช่วงคะแนนภาคเรียนปัจจุบัน'}
+            </h2>
             <p className="subtitle section-subtitle">
               {termsLoading
                 ? 'กำลังโหลดข้อมูลภาคเรียน...'
-                : activeTerm
-                  ? `ภาคเรียน ${activeTerm.displayLabel}`
+                : displayTerm
+                  ? `ภาคเรียน ${displayTerm.displayLabel}`
                   : 'ยังไม่ได้ตั้งค่าภาคเรียนในระบบ'}
             </p>
           </div>
-          {account.role === 'admin' && (
+          {isAdmin && (
             <button
               type="button"
               className="btn-secondary"
@@ -172,7 +178,7 @@ export function HomeOverviewView({
           )}
         </div>
 
-        {!termsLoading && activeTerm && visiblePeriods.length > 0 ? (
+        {!termsLoading && displayTerm && visiblePeriods.length > 0 ? (
           <div className="overview-period-grid">
             {visiblePeriods.map((period) => {
               const meta = STATUS_META[period.status];
@@ -181,8 +187,11 @@ export function HomeOverviewView({
                   key={period.periodKey}
                   className={`period-kpi-card period-kpi-${period.status}`}
                 >
-                  <div className="period-kpi-label">
-                    {GRADING_PERIOD_LABELS[period.periodKey]}
+                  <div className="period-kpi-header">
+                    <CalendarCheckIcon className="ui-icon-sm nav-icon-purple" />
+                    <span className="period-kpi-label">
+                      {GRADING_PERIOD_LABELS[period.periodKey]}
+                    </span>
                   </div>
                   <span className={meta.className}>{meta.label}</span>
                 </div>
@@ -191,9 +200,9 @@ export function HomeOverviewView({
           </div>
         ) : !termsLoading ? (
           <p className="subtitle" style={{ marginBottom: 0 }}>
-            {activeTerm
-              ? 'ยังไม่มีช่วงคะแนนที่เปิดให้กรอกในขณะนี้'
-              : account.role === 'admin'
+            {displayTerm
+              ? 'ยังไม่มีช่วงคะแนนที่เปิดรับในขณะนี้'
+              : isAdmin
                 ? 'กรุณาสร้างภาคเรียนแรกในเมนู "ภาคเรียนและช่วงคะแนน"'
                 : 'กรุณารอแอดมินเปิดภาคเรียนและช่วงคะแนน'}
           </p>

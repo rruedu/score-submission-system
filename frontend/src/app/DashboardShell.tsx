@@ -15,7 +15,6 @@ import {
   ChartPieIcon,
   CloseIcon,
   DashboardIcon,
-  GraduationCapIcon,
   GridEditIcon,
   KeyIcon,
   LogoutIcon,
@@ -24,7 +23,7 @@ import {
   StudentsIcon,
   UsersGearIcon,
 } from './Icons.js';
-import { SchoolLogoImg } from './SchoolBrandHeader.js';
+import { BrandLogoBadge } from './SchoolBrandHeader.js';
 import { AdminDashboardView } from './admin/AdminDashboardView.js';
 import { SchoolSettingsView } from './admin/SchoolSettingsView.js';
 import { StudentRosterView } from './admin/StudentRosterView.js';
@@ -55,8 +54,10 @@ type AdminSection =
 
 type TeacherSection = 'home' | 'assignments' | 'scores' | 'reports' | 'password';
 
+export type DashboardSection = AdminSection | TeacherSection;
+
 interface NavEntry {
-  id: AdminSection | TeacherSection;
+  id: DashboardSection;
   label: string;
   iconClass: string;
   Icon: ComponentType<SVGProps<SVGSVGElement>>;
@@ -87,14 +88,15 @@ export function DashboardShell({
   onChangePassword,
   onLogout,
 }: DashboardShellProps) {
-  const [activeSection, setActiveSection] = useState<string>('home');
+  const [activeSection, setActiveSection] = useState<DashboardSection>('home');
   const [selectedAssignmentId, setSelectedAssignmentId] = useState<
     string | undefined
   >(undefined);
   const [hasUnsavedGridChanges, setHasUnsavedGridChanges] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const navItems = account.role === 'admin' ? ADMIN_NAV : TEACHER_NAV;
-  const roleLabel = account.role === 'admin' ? 'แอดมิน' : 'ครู';
+  const isAdmin = account.role === 'admin';
+  const navItems = isAdmin ? ADMIN_NAV : TEACHER_NAV;
+  const roleLabel = isAdmin ? 'แอดมิน' : 'ครู';
   const currentSectionLabel =
     activeSection === 'password'
       ? 'เปลี่ยนรหัสผ่าน'
@@ -126,7 +128,7 @@ export function DashboardShell({
     );
   };
 
-  const navigateTo = async (nextSection: string) => {
+  const navigateTo = async (nextSection: DashboardSection) => {
     if (nextSection !== 'scores' && !(await confirmLeaveIfUnsaved())) {
       return;
     }
@@ -257,16 +259,9 @@ export function DashboardShell({
                 onClick={() => void navigateTo('home')}
                 aria-label="กลับหน้าภาพรวมระบบ"
               >
-                {schoolProfile.logoDataUrl ? (
-                  <SchoolLogoImg
-                    logoDataUrl={schoolProfile.logoDataUrl}
-                    className="brand-logo-img"
-                  />
-                ) : (
-                  <GraduationCapIcon />
-                )}
+                <BrandLogoBadge logoDataUrl={schoolProfile.logoDataUrl} />
               </button>
-              {account.role === 'admin' && (
+              {isAdmin && (
                 <button
                   type="button"
                   className="brand-camera-btn"
@@ -324,7 +319,7 @@ export function DashboardShell({
         </nav>
 
         <div className="sidebar-footer">
-          <div className="sidebar-footer-caption">ระบบส่งผลคะแนนวิชาการ</div>
+          <div className="sidebar-footer-caption">ระบบส่งผลคะแนน</div>
         </div>
       </aside>
 
