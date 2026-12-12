@@ -289,6 +289,70 @@ body {
   margin-top: 0.2rem;
 }
 
+.report-header h3 {
+  margin: 0 0 0.35rem 0;
+}
+
+.slips-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 1rem;
+}
+
+.slip-card {
+  background: #ffffff;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  padding: 1rem;
+  break-inside: avoid;
+}
+
+.slip-card h4 {
+  margin: 0 0 0.4rem 0;
+}
+
+.slip-meta {
+  margin: 0.2rem 0 0.5rem 0;
+  font-size: 0.88rem;
+}
+
+.slip-signatures {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 1.25rem;
+  font-size: 0.85rem;
+}
+
+@media print {
+  .topbar,
+  .sidebar,
+  .no-print {
+    display: none !important;
+  }
+
+  body,
+  .app-shell,
+  .workspace {
+    background: #ffffff;
+    display: block;
+    padding: 0;
+    margin: 0;
+    max-width: none;
+  }
+
+  .card {
+    border: none;
+    box-shadow: none;
+    padding: 0;
+  }
+
+  .slips-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0.75rem;
+  }
+}
+
 @media (max-width: 768px) {
   .workspace {
     grid-template-columns: 1fr;

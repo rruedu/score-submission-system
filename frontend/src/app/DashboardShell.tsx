@@ -5,6 +5,7 @@ import { StudentRosterView } from './admin/StudentRosterView.js';
 import { TeacherAccountsView } from './admin/TeacherAccountsView.js';
 import { TermsAndPeriodsView } from './admin/TermsAndPeriodsView.js';
 import { ScoreEntryGridView } from './teacher/ScoreEntryGridView.js';
+import { ScoreReportView } from './teacher/ScoreReportView.js';
 import { TeacherAssignmentsView } from './teacher/TeacherAssignmentsView.js';
 
 interface DashboardShellProps {
@@ -107,6 +108,15 @@ export function DashboardShell({
           token={token}
           initialAssignmentId={selectedAssignmentId}
           onDirtyChange={setHasUnsavedGridChanges}
+        />
+      );
+    }
+    if (account.role === 'teacher' && activeSection === 'reports') {
+      return (
+        <ScoreReportView
+          api={api}
+          token={token}
+          initialAssignmentId={selectedAssignmentId}
         />
       );
     }
