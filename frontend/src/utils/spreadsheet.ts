@@ -19,9 +19,7 @@ async function readFileBytes(file: File): Promise<Uint8Array> {
   });
 }
 
-export async function parseSpreadsheetFile(
-  file: File,
-): Promise<{ headers: string[]; rows: ParsedSheetRow[] }> {
+export async function parseSpreadsheetMatrix(file: File): Promise<string[][]> {
   const bytes = await readFileBytes(file);
   const isCsv = file.name.toLowerCase().endsWith('.csv');
   const workbook = isCsv
@@ -29,18 +27,24 @@ export async function parseSpreadsheetFile(
     : XLSX.read(bytes, { type: 'array' });
   const firstSheetName = workbook.SheetNames[0];
   if (!firstSheetName) {
-    return { headers: [], rows: [] };
+    return [];
   }
   const sheet = workbook.Sheets[firstSheetName];
   if (!sheet) {
-    return { headers: [], rows: [] };
+    return [];
   }
   const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
     header: 1,
     defval: '',
     raw: false,
   });
+  return matrix.map((row) => row.map((cell) => String(cell ?? '').trim()));
+}
 
+export async function parseSpreadsheetFile(
+  file: File,
+): Promise<{ headers: string[]; rows: ParsedSheetRow[] }> {
+  const matrix = await parseSpreadsheetMatrix(file);
   if (matrix.length === 0) {
     return { headers: [], rows: [] };
   }
