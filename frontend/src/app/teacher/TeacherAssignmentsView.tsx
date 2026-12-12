@@ -1,0 +1,451 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import {
+  GRADING_PERIOD_LABELS,
+  GRADING_PERIOD_ORDER,
+  type AcademicTerm,
+  type ApiClient,
+  type MaxScoresByPeriod,
+  type RoomOption,
+  type TeachingAssignmentDetail,
+  type TeachingAssignmentSummary,
+} from '@shared/index.js';
+import { getErrorMessage } from '../errors.js';
+
+interface TeacherAssignmentsViewProps {
+  api: ApiClient;
+  token: string;
+  onOpenScoreGrid?: (assignmentId: string) => void;
+  onOpenReport?: (assignmentId: string) => void;
+}
+
+const DEFAULT_MAX_SCORES: MaxScoresByPeriod = {
+  pre_midterm: 25,
+  midterm: 20,
+  post_midterm: 25,
+  final: 30,
+};
+
+export function TeacherAssignmentsView({
+  api,
+  token,
+  onOpenScoreGrid,
+  onOpenReport,
+}: TeacherAssignmentsViewProps) {
+  const [terms, setTerms] = useState<AcademicTerm[]>([]);
+  const [selectedTermId, setSelectedTermId] = useState('');
+  const [rooms, setRooms] = useState<RoomOption[]>([]);
+  const [assignments, setAssignments] = useState<TeachingAssignmentSummary[]>([]);
+  const [selectedDetail, setSelectedDetail] =
+    useState<TeachingAssignmentDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  const [selectedRoomKey, setSelectedRoomKey] = useState('');
+  const [subjectCode, setSubjectCode] = useState('');
+  const [subjectName, setSubjectName] = useState('');
+  const [maxScores, setMaxScores] = useState<MaxScoresByPeriod>({
+    ...DEFAULT_MAX_SCORES,
+  });
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editCode, setEditCode] = useState('');
+  const [editName, setEditName] = useState('');
+  const [editMaxScores, setEditMaxScores] = useState<MaxScoresByPeriod>({
+    ...DEFAULT_MAX_SCORES,
+  });
+
+  const selectedTerm = terms.find((t) => t.id === selectedTermId) ?? null;
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .listTerms(token)
+      .then((termList) => {
+        if (cancelled) {
+          return;
+        }
+        setTerms(termList);
+        const active = termList.find((t) => t.isActive) ?? termList[0];
+        if (active) {
+          setSelectedTermId(active.id);
+        } else {
+          setLoading(false);
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setErrorMessage(getErrorMessage(error, 'โหลดภาคเรียนไม่สำเร็จ'));
+          setLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, token]);
+
+  const loadTermData = useCallback(async () => {
+    if (!selectedTermId) {
+      return;
+    }
+    setLoading(true);
+    setErrorMessage(null);
+    try {
+      const [roomList, assignmentList] = await Promise.all([
+        api.listAvailableRooms(token, selectedTermId),
+        api.listTeachingAssignments(token, selectedTermId),
+      ]);
+      setRooms(roomList);
+      setAssignments(assignmentList);
+      if (roomList.length > 0 && !selectedRoomKey) {
+        const first = roomList[0]!;
+        setSelectedRoomKey(`${first.gradeLevel}::${first.room}`);
+      }
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, 'โหลดข้อมูลรายวิชาที่สอนไม่สำเร็จ'));
+    } finally {
+      setLoading(false);
+    }
+  }, [api, token, selectedTermId, selectedRoomKey]);
+
+  useEffect(() => {
+    void loadTermData();
+  }, [loadTermData]);
+
+  const totalMaxScore = GRADING_PERIOD_ORDER.reduce(
+    (sum, k) => sum + (Number(maxScores[k]) || 0),
+    0,
+  );
+
+  const handleCreate = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selectedTermId || !selectedRoomKey) {
+      return;
+    }
+    setErrorMessage(null);
+    setStatusMessage(null);
+    const [gradeLevel = '', room = ''] = selectedRoomKey.split('::');
+
+    try {
+      await api.createTeachingAssignment({
+        token,
+        termId: selectedTermId,
+        gradeLevel,
+        room,
+        subjectCode,
+        subjectName,
+        maxScores,
+      });
+      setSubjectCode('');
+      setSubjectName('');
+      setMaxScores({ ...DEFAULT_MAX_SCORES });
+      setStatusMessage('สร้างรายวิชาที่สอนเรียบร้อยแล้ว');
+      await loadTermData();
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, 'ไม่สามารถสร้างรายวิชาที่สอนได้'));
+    }
+  };
+
+  const handleSaveEdit = async (assignmentId: string) => {
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      await api.updateTeachingAssignment({
+        token,
+        assignmentId,
+        subjectCode: editCode,
+        subjectName: editName,
+        maxScores: editMaxScores,
+      });
+      setEditingId(null);
+      setStatusMessage('อัปเดตรายวิชาที่สอนเรียบร้อยแล้ว');
+      await loadTermData();
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, 'แก้ไขรายวิชาที่สอนไม่สำเร็จ'));
+    }
+  };
+
+  const handleViewRoster = async (assignmentId: string) => {
+    setErrorMessage(null);
+    try {
+      const detail = await api.getTeachingAssignmentDetail(token, assignmentId);
+      setSelectedDetail(detail);
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, 'โหลดรายชื่อนักเรียนไม่สำเร็จ'));
+    }
+  };
+
+  if (terms.length === 0 && !loading) {
+    return (
+      <section className="card">
+        <h2>รายวิชาที่สอน</h2>
+        <p className="subtitle">ยังไม่มีภาคเรียนในระบบ กรุณาติดต่อแอดมิน</p>
+      </section>
+    );
+  }
+
+  return (
+    <div className="stack">
+      <section className="card">
+        <div className="row-between">
+          <h2>รายวิชาที่สอน</h2>
+          <label className="field">
+            <span>ภาคเรียน</span>
+            <select
+              value={selectedTermId}
+              onChange={(e) => {
+                setSelectedTermId(e.target.value);
+                setSelectedRoomKey('');
+                setSelectedDetail(null);
+              }}
+            >
+              {terms.map((term) => (
+                <option key={term.id} value={term.id}>
+                  {term.displayLabel} {term.isActive ? '(ปัจจุบัน)' : '(อ่านอย่างเดียว)'}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        {errorMessage && (
+          <div className="alert alert-error" role="alert">
+            {errorMessage}
+          </div>
+        )}
+        {statusMessage && (
+          <div className="alert alert-success" role="status">
+            {statusMessage}
+          </div>
+        )}
+
+        {selectedTerm?.isActive && (
+          <form onSubmit={handleCreate} className="stack">
+            <div className="grid-form">
+              <label className="field">
+                <span>ชั้น / ห้องเรียน</span>
+                <select
+                  value={selectedRoomKey}
+                  onChange={(e) => setSelectedRoomKey(e.target.value)}
+                  required
+                >
+                  <option value="">-- เลือกชั้น/ห้อง --</option>
+                  {rooms.map((r) => (
+                    <option
+                      key={`${r.gradeLevel}::${r.room}`}
+                      value={`${r.gradeLevel}::${r.room}`}
+                    >
+                      {r.gradeLevel}/{r.room} ({r.activeStudentCount} คน)
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span>รหัสวิชา</span>
+                <input
+                  type="text"
+                  value={subjectCode}
+                  onChange={(e) => setSubjectCode(e.target.value)}
+                  required
+                />
+              </label>
+              <label className="field">
+                <span>ชื่อวิชา</span>
+                <input
+                  type="text"
+                  value={subjectName}
+                  onChange={(e) => setSubjectName(e.target.value)}
+                  required
+                />
+              </label>
+            </div>
+
+            <div className="grid-form">
+              {GRADING_PERIOD_ORDER.map((periodKey) => (
+                <label key={periodKey} className="field">
+                  <span>คะแนนเต็ม {GRADING_PERIOD_LABELS[periodKey]}</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={maxScores[periodKey]}
+                    onChange={(e) =>
+                      setMaxScores((prev) => ({
+                        ...prev,
+                        [periodKey]: Number(e.target.value),
+                      }))
+                    }
+                    required
+                  />
+                </label>
+              ))}
+              <div className="form-action-end">
+                <button type="submit" className="btn-primary">
+                  บันทึกรายวิชาที่สอน
+                </button>
+              </div>
+            </div>
+            <p className="subtitle">
+              ผลรวมคะแนนเต็ม 4 ช่วง: <strong>{totalMaxScore}</strong> / 100
+            </p>
+          </form>
+        )}
+      </section>
+
+      <section className="card">
+        <h3>รายการวิชาที่สอน ({assignments.length})</h3>
+        {loading ? (
+          <p>กำลังโหลด...</p>
+        ) : assignments.length === 0 ? (
+          <p className="subtitle">ยังไม่มีรายวิชาที่สอนในภาคเรียนนี้</p>
+        ) : (
+          <div className="stack">
+            {assignments.map((item) => (
+              <div key={item.id} className="subcard">
+                {editingId === item.id ? (
+                  <div className="stack">
+                    <div className="grid-form">
+                      <label className="field">
+                        <span>แก้ไขรหัสวิชา</span>
+                        <input
+                          type="text"
+                          value={editCode}
+                          onChange={(e) => setEditCode(e.target.value)}
+                        />
+                      </label>
+                      <label className="field">
+                        <span>แก้ไขชื่อวิชา</span>
+                        <input
+                          type="text"
+                          value={editName}
+                          onChange={(e) => setEditName(e.target.value)}
+                        />
+                      </label>
+                    </div>
+                    <div className="grid-form">
+                      {GRADING_PERIOD_ORDER.map((periodKey) => (
+                        <label key={periodKey} className="field">
+                          <span>แก้ไขเต็ม {GRADING_PERIOD_LABELS[periodKey]}</span>
+                          <input
+                            type="number"
+                            min="0"
+                            max="100"
+                            value={editMaxScores[periodKey]}
+                            onChange={(e) =>
+                              setEditMaxScores((prev) => ({
+                                ...prev,
+                                [periodKey]: Number(e.target.value),
+                              }))
+                            }
+                          />
+                        </label>
+                      ))}
+                    </div>
+                    <div className="row-actions">
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        onClick={() => void handleSaveEdit(item.id)}
+                      >
+                        บันทึกการแก้ไข
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => setEditingId(null)}
+                      >
+                        ยกเลิก
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="row-between">
+                    <div>
+                      <strong>
+                        {item.subjectCode} {item.subjectName}
+                      </strong>{' '}
+                      — {item.gradeLevel}/{item.room} ({item.activeStudentCount} คน)
+                      <div className="subtitle" style={{ marginTop: '0.25rem' }}>
+                        สัดส่วน: ก่อนกลางภาค {item.maxScores.pre_midterm} / กลางภาค{' '}
+                        {item.maxScores.midterm} / หลังกลางภาค{' '}
+                        {item.maxScores.post_midterm} / ปลายภาค {item.maxScores.final}
+                      </div>
+                    </div>
+                    <div className="row-actions">
+                      {onOpenScoreGrid && (
+                        <button
+                          type="button"
+                          className="btn-primary"
+                          onClick={() => onOpenScoreGrid(item.id)}
+                        >
+                          กรอกคะแนน
+                        </button>
+                      )}
+                      {onOpenReport && (
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() => onOpenReport(item.id)}
+                        >
+                          พิมพ์รายงาน
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => void handleViewRoster(item.id)}
+                      >
+                        ดูรายชื่อนักเรียน
+                      </button>
+                      {selectedTerm?.isActive && (
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() => {
+                            setEditingId(item.id);
+                            setEditCode(item.subjectCode);
+                            setEditName(item.subjectName);
+                            setEditMaxScores({ ...item.maxScores });
+                          }}
+                        >
+                          ตั้งค่าวิชา
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {selectedDetail && (
+        <section className="card">
+          <h3>
+            รายชื่อนักเรียนที่ซิงก์กับทะเบียนกลาง: {selectedDetail.assignment.subjectCode}{' '}
+            ({selectedDetail.assignment.gradeLevel}/{selectedDetail.assignment.room})
+          </h3>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>เลขที่</th>
+                <th>รหัสนักเรียน</th>
+                <th>ชื่อ-นามสกุล</th>
+              </tr>
+            </thead>
+            <tbody>
+              {selectedDetail.students.map((st) => (
+                <tr key={st.studentId}>
+                  <td>{st.seatNumber}</td>
+                  <td>{st.studentCode}</td>
+                  <td>{st.fullName}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+    </div>
+  );
+}

@@ -105,6 +105,52 @@ export interface BulkStudentRowInput {
   status?: StudentStatus;
 }
 
+export type SubmissionStatus = 'not_started' | 'draft' | 'submitted';
+
+export type MaxScoresByPeriod = Record<GradingPeriodKey, number>;
+export type OverrideUnlocksByPeriod = Partial<Record<GradingPeriodKey, boolean>>;
+export type SubmissionStatusByPeriod = Record<GradingPeriodKey, SubmissionStatus>;
+export type ScoreValuesByPeriod = Record<GradingPeriodKey, number | null>;
+
+export interface VisiblePeriodInfo {
+  periodKey: GradingPeriodKey;
+  status: Exclude<GradingPeriodStatus, 'hidden'>;
+  maxScore: number;
+  submissionStatus: SubmissionStatus;
+}
+
+export interface TeachingAssignmentSummary {
+  id: string;
+  termId: string;
+  teacherId: string;
+  teacherName: string;
+  gradeLevel: string;
+  room: string;
+  subjectCode: string;
+  subjectName: string;
+  maxScores: MaxScoresByPeriod;
+  overrideUnlocks: OverrideUnlocksByPeriod;
+  submissionStatuses: SubmissionStatusByPeriod;
+  visiblePeriods: VisiblePeriodInfo[];
+  activeStudentCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StudentScoreRow {
+  studentId: string;
+  studentCode: string;
+  fullName: string;
+  seatNumber: number;
+  scores: Partial<ScoreValuesByPeriod>;
+}
+
+export interface TeachingAssignmentDetail {
+  assignment: TeachingAssignmentSummary;
+  term: AcademicTerm;
+  students: StudentScoreRow[];
+}
+
 export type ApiErrorCode =
   | 'UNAUTHORIZED'
   | 'FORBIDDEN'

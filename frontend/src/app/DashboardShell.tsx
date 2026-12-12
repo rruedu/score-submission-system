@@ -4,6 +4,7 @@ import { ChangePasswordForm } from './ChangePasswordForm.js';
 import { StudentRosterView } from './admin/StudentRosterView.js';
 import { TeacherAccountsView } from './admin/TeacherAccountsView.js';
 import { TermsAndPeriodsView } from './admin/TermsAndPeriodsView.js';
+import { TeacherAssignmentsView } from './teacher/TeacherAssignmentsView.js';
 
 interface DashboardShellProps {
   api: ApiClient;
@@ -65,6 +66,9 @@ export function DashboardShell({
     }
     if (account.role === 'admin' && activeSection === 'students') {
       return <StudentRosterView api={api} token={token} />;
+    }
+    if (account.role === 'teacher' && activeSection === 'assignments') {
+      return <TeacherAssignmentsView api={api} token={token} />;
     }
 
     return (

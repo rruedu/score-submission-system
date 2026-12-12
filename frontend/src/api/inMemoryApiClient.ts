@@ -1,14 +1,25 @@
 import {
   AUTH_LIMITS,
   ApiError,
+  GRADING_PERIOD_LABELS,
   GRADING_PERIOD_ORDER,
   type AcademicTerm,
   type AccountRole,
   type ApiClient,
   type AuthenticatedAccount,
+  type GradingPeriodKey,
+  type GradingPeriodStatus,
+  type MaxScoresByPeriod,
+  type OverrideUnlocksByPeriod,
   type RoomOption,
+  type ScoreValuesByPeriod,
   type StudentRecord,
+  type StudentScoreRow,
+  type SubmissionStatusByPeriod,
   type TeacherAccountSummary,
+  type TeachingAssignmentDetail,
+  type TeachingAssignmentSummary,
+  type VisiblePeriodInfo,
 } from '@shared/index.js';
 
 export interface SeedAccount {
@@ -48,7 +59,90 @@ export function createInMemoryApiClient(
   const sessions = new Map<string, { username: string; expiresAtMs: number }>();
   const terms: AcademicTerm[] = [];
   const students: StudentRecord[] = [];
+  interface StoredAssignment {
+    id: string;
+    termId: string;
+    teacherId: string;
+    teacherName: string;
+    gradeLevel: string;
+    room: string;
+    subjectCode: string;
+    subjectName: string;
+    maxScores: MaxScoresByPeriod;
+    overrideUnlocks: OverrideUnlocksByPeriod;
+    submissionStatuses: SubmissionStatusByPeriod;
+    createdAt: string;
+    updatedAt: string;
+  }
+  const assignments: StoredAssignment[] = [];
+  const scoreMap = new Map<string, ScoreValuesByPeriod>();
   let idCounter = 0;
+
+  const scoreKey = (assignmentId: string, studentId: string) =>
+    `${assignmentId}::${studentId}`;
+
+  const computeVisiblePeriods = (
+    term: AcademicTerm,
+    assignment: StoredAssignment,
+  ): VisiblePeriodInfo[] => {
+    const visible: VisiblePeriodInfo[] = [];
+    for (const periodKey of GRADING_PERIOD_ORDER) {
+      const global =
+        term.periodControls.find((p) => p.periodKey === periodKey)?.status ??
+        'hidden';
+      if (global === 'hidden') {
+        continue;
+      }
+      let effective: Exclude<GradingPeriodStatus, 'hidden'> = global;
+      if (!term.isActive) {
+        effective = 'locked';
+      } else if (assignment.overrideUnlocks[periodKey]) {
+        effective = 'open';
+      }
+      visible.push({
+        periodKey,
+        status: effective,
+        maxScore: assignment.maxScores[periodKey],
+        submissionStatus: assignment.submissionStatuses[periodKey],
+      });
+    }
+    return visible;
+  };
+
+  const toAssignmentSummary = (
+    assignment: StoredAssignment,
+  ): TeachingAssignmentSummary => {
+    const term = terms.find((t) => t.id === assignment.termId)!;
+    const activeStudentCount = students.filter(
+      (s) =>
+        s.termId === assignment.termId &&
+        s.gradeLevel === assignment.gradeLevel &&
+        s.room === assignment.room &&
+        s.status === 'active',
+    ).length;
+    return {
+      ...structuredClone(assignment),
+      visiblePeriods: computeVisiblePeriods(term, assignment),
+      activeStudentCount,
+    };
+  };
+
+  const validateMaxSum = (maxScores: MaxScoresByPeriod) => {
+    let sum = 0;
+    for (const k of GRADING_PERIOD_ORDER) {
+      const v = maxScores[k];
+      if (!Number.isFinite(v) || v < 0) {
+        throw new ApiError('VALIDATION_ERROR', 'คะแนนเต็มต้องไม่ติดลบ');
+      }
+      sum += v;
+    }
+    if (Math.abs(sum - 100) > 1e-6) {
+      throw new ApiError(
+        'VALIDATION_ERROR',
+        `ผลรวมคะแนนเต็มทั้ง 4 ช่วงต้องเท่ากับ 100 (ปัจจุบันรวมได้ ${sum})`,
+      );
+    }
+  };
   const nextId = (prefix: string) => {
     idCounter += 1;
     return `${prefix}_${idCounter}`;
@@ -459,6 +553,173 @@ export function createInMemoryApiClient(
       });
       students.push(...prepared);
       return { importedCount: prepared.length };
+    },
+
+    async listTeachingAssignments(token, termId) {
+      const account = requireAccountByToken(token);
+      return assignments
+        .filter(
+          (a) =>
+            a.termId === termId &&
+            (account.role === 'admin' || a.teacherId === account.id),
+        )
+        .map(toAssignmentSummary);
+    },
+
+    async createTeachingAssignment(input) {
+      const account = requireAccountByToken(input.token);
+      const term = terms.find((t) => t.id === input.termId);
+      if (!term || !term.isActive) {
+        throw new ApiError(
+          'VALIDATION_ERROR',
+          'สามารถสร้างรายวิชาที่สอนได้เฉพาะในภาคเรียนปัจจุบันเท่านั้น',
+        );
+      }
+      const gradeLevel = input.gradeLevel.trim();
+      const room = input.room.trim();
+      const subjectCode = input.subjectCode.trim();
+      const subjectName = input.subjectName.trim();
+      if (!gradeLevel || !room || !subjectCode || !subjectName) {
+        throw new ApiError('VALIDATION_ERROR', 'ข้อมูลรายวิชาที่สอนไม่ครบถ้วน');
+      }
+      validateMaxSum(input.maxScores);
+      const timestamp = nowIso();
+      const created: StoredAssignment = {
+        id: nextId('assign'),
+        termId: input.termId,
+        teacherId: account.id,
+        teacherName: account.fullName,
+        gradeLevel,
+        room,
+        subjectCode,
+        subjectName,
+        maxScores: { ...input.maxScores },
+        overrideUnlocks: {},
+        submissionStatuses: {
+          pre_midterm: 'not_started',
+          midterm: 'not_started',
+          post_midterm: 'not_started',
+          final: 'not_started',
+        },
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      };
+      assignments.push(created);
+      return toAssignmentSummary(created);
+    },
+
+    async updateTeachingAssignment(input) {
+      const account = requireAccountByToken(input.token);
+      const target = assignments.find((a) => a.id === input.assignmentId);
+      if (!target) {
+        throw new ApiError('NOT_FOUND', 'ไม่พบรายวิชาที่สอน');
+      }
+      if (account.role !== 'admin' && target.teacherId !== account.id) {
+        throw new ApiError('FORBIDDEN', 'ไม่มีสิทธิ์แก้ไขรายวิชาที่สอนนี้');
+      }
+      const term = terms.find((t) => t.id === target.termId);
+      if (!term || !term.isActive) {
+        throw new ApiError('VALIDATION_ERROR', 'ไม่สามารถแก้ไขรายวิชาในภาคเรียนเก่าได้');
+      }
+      validateMaxSum(input.maxScores);
+
+      const visible = computeVisiblePeriods(term, target);
+      for (const periodKey of GRADING_PERIOD_ORDER) {
+        if (input.maxScores[periodKey] === target.maxScores[periodKey]) {
+          continue;
+        }
+        const vp = visible.find((p) => p.periodKey === periodKey);
+        if (vp?.status === 'locked') {
+          throw new ApiError(
+            'VALIDATION_ERROR',
+            `ไม่สามารถแก้ไขคะแนนเต็มของช่วง ${GRADING_PERIOD_LABELS[periodKey]} ได้เนื่องจากปิดรับแล้ว`,
+          );
+        }
+        for (const s of students.filter(
+          (st) =>
+            st.termId === target.termId &&
+            st.gradeLevel === target.gradeLevel &&
+            st.room === target.room,
+        )) {
+          const val = scoreMap.get(scoreKey(target.id, s.id))?.[periodKey];
+          if (val !== null && val !== undefined && val > input.maxScores[periodKey]) {
+            throw new ApiError(
+              'VALIDATION_ERROR',
+              `ไม่สามารถลดคะแนนเต็มต่ำกว่าคะแนนที่กรอกไปแล้ว (${val})`,
+            );
+          }
+        }
+      }
+
+      target.subjectCode = input.subjectCode.trim();
+      target.subjectName = input.subjectName.trim();
+      target.maxScores = { ...input.maxScores };
+      target.updatedAt = nowIso();
+      return toAssignmentSummary(target);
+    },
+
+    async getTeachingAssignmentDetail(token, assignmentId) {
+      const account = requireAccountByToken(token);
+      const target = assignments.find((a) => a.id === assignmentId);
+      if (!target) {
+        throw new ApiError('NOT_FOUND', 'ไม่พบรายวิชาที่สอน');
+      }
+      if (account.role !== 'admin' && target.teacherId !== account.id) {
+        throw new ApiError('FORBIDDEN', 'ไม่มีสิทธิ์เข้าถึงรายวิชาที่สอนนี้');
+      }
+      const term = terms.find((t) => t.id === target.termId)!;
+      const summary = toAssignmentSummary(target);
+      const visibleKeys = new Set<GradingPeriodKey>(
+        summary.visiblePeriods.map((p) => p.periodKey),
+      );
+      const activeStudents = students
+        .filter(
+          (s) =>
+            s.termId === target.termId &&
+            s.gradeLevel === target.gradeLevel &&
+            s.room === target.room &&
+            s.status === 'active',
+        )
+        .sort(
+          (a, b) =>
+            a.seatNumber - b.seatNumber ||
+            a.studentCode.localeCompare(b.studentCode, 'en', { numeric: true }),
+        );
+
+      const studentRows: StudentScoreRow[] = activeStudents.map((s) => {
+        const stored = scoreMap.get(scoreKey(target.id, s.id));
+        const scores: Partial<ScoreValuesByPeriod> = {};
+        for (const key of GRADING_PERIOD_ORDER) {
+          if (account.role === 'teacher' && !visibleKeys.has(key)) {
+            continue;
+          }
+          scores[key] = stored?.[key] ?? null;
+        }
+        return {
+          studentId: s.id,
+          studentCode: s.studentCode,
+          fullName: s.fullName,
+          seatNumber: s.seatNumber,
+          scores,
+        };
+      });
+
+      return {
+        assignment: summary,
+        term: {
+          ...term,
+          periodControls:
+            account.role === 'teacher'
+              ? term.periodControls
+                  .filter((p) => p.status !== 'hidden')
+                  .map((p) => ({
+                    ...p,
+                    status: term.isActive ? p.status : 'locked',
+                  }))
+              : term.periodControls.map((p) => ({ ...p })),
+        },
+        students: studentRows,
+      };
     },
   };
 }

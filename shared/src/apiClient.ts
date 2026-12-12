@@ -8,10 +8,13 @@ import type {
   GradingPeriodKey,
   GradingPeriodStatus,
   LoginResult,
+  MaxScoresByPeriod,
   RoomOption,
   StudentRecord,
   StudentStatus,
   TeacherAccountSummary,
+  TeachingAssignmentDetail,
+  TeachingAssignmentSummary,
 } from './types.js';
 
 export interface LoginInput {
@@ -95,6 +98,24 @@ export interface BulkImportStudentsInput {
   rows: readonly BulkStudentRowInput[];
 }
 
+export interface CreateTeachingAssignmentInput {
+  token: string;
+  termId: string;
+  gradeLevel: string;
+  room: string;
+  subjectCode: string;
+  subjectName: string;
+  maxScores: MaxScoresByPeriod;
+}
+
+export interface UpdateTeachingAssignmentInput {
+  token: string;
+  assignmentId: string;
+  subjectCode: string;
+  subjectName: string;
+  maxScores: MaxScoresByPeriod;
+}
+
 export interface ApiClient {
   login(input: LoginInput): Promise<LoginResult>;
   getSession(token: string): Promise<AuthenticatedAccount>;
@@ -116,4 +137,19 @@ export interface ApiClient {
   listAvailableRooms(token: string, termId: string): Promise<RoomOption[]>;
   upsertStudent(input: UpsertStudentInput): Promise<StudentRecord>;
   bulkImportStudents(input: BulkImportStudentsInput): Promise<BulkImportResult>;
+
+  listTeachingAssignments(
+    token: string,
+    termId: string,
+  ): Promise<TeachingAssignmentSummary[]>;
+  createTeachingAssignment(
+    input: CreateTeachingAssignmentInput,
+  ): Promise<TeachingAssignmentSummary>;
+  updateTeachingAssignment(
+    input: UpdateTeachingAssignmentInput,
+  ): Promise<TeachingAssignmentSummary>;
+  getTeachingAssignmentDetail(
+    token: string,
+    assignmentId: string,
+  ): Promise<TeachingAssignmentDetail>;
 }

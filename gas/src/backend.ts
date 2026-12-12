@@ -1,3 +1,4 @@
+import { createAssignmentScoreService } from './assignmentScoreService.js';
 import { createAuthService } from './authService.js';
 import type { ServiceContext } from './context.js';
 import type { Clock, CryptoProvider } from './ports.js';
@@ -19,6 +20,7 @@ export function createBackend(
     ...createTeacherAccountService(ctx),
     ...createTermPeriodService(ctx),
     ...createStudentRosterService(ctx),
+    ...createAssignmentScoreService(ctx),
   };
 }
 

@@ -9,6 +9,8 @@ import {
   type RoomOption,
   type StudentRecord,
   type TeacherAccountSummary,
+  type TeachingAssignmentDetail,
+  type TeachingAssignmentSummary,
 } from '@shared/index.js';
 
 export function createHttpApiClient(
@@ -95,6 +97,29 @@ export function createHttpApiClient(
     },
     bulkImportStudents(input) {
       return invoke<BulkImportResult>('bulkImportStudents', { ...input });
+    },
+
+    listTeachingAssignments(token, termId) {
+      return invoke<TeachingAssignmentSummary[]>('listTeachingAssignments', {
+        token,
+        termId,
+      });
+    },
+    createTeachingAssignment(input) {
+      return invoke<TeachingAssignmentSummary>('createTeachingAssignment', {
+        ...input,
+      });
+    },
+    updateTeachingAssignment(input) {
+      return invoke<TeachingAssignmentSummary>('updateTeachingAssignment', {
+        ...input,
+      });
+    },
+    getTeachingAssignmentDetail(token, assignmentId) {
+      return invoke<TeachingAssignmentDetail>('getTeachingAssignmentDetail', {
+        token,
+        assignmentId,
+      });
     },
   };
 }

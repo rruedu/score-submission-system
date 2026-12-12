@@ -3,6 +3,7 @@ import {
   type ApiResponse,
   type GradingPeriodKey,
   type GradingPeriodStatus,
+  type MaxScoresByPeriod,
   type StudentStatus,
 } from '@shared/index.js';
 import type { Backend } from './backend.js';
@@ -186,6 +187,47 @@ export function handleAction(
             termId: requireString(payload, 'termId'),
             rows: payload.rows,
           }),
+        };
+
+      case 'listTeachingAssignments':
+        return {
+          ok: true,
+          data: backend.listTeachingAssignments(
+            requireString(payload, 'token'),
+            requireString(payload, 'termId'),
+          ),
+        };
+      case 'createTeachingAssignment':
+        return {
+          ok: true,
+          data: backend.createTeachingAssignment({
+            token: requireString(payload, 'token'),
+            termId: requireString(payload, 'termId'),
+            gradeLevel: requireString(payload, 'gradeLevel'),
+            room: requireString(payload, 'room'),
+            subjectCode: requireString(payload, 'subjectCode'),
+            subjectName: requireString(payload, 'subjectName'),
+            maxScores: payload.maxScores as MaxScoresByPeriod,
+          }),
+        };
+      case 'updateTeachingAssignment':
+        return {
+          ok: true,
+          data: backend.updateTeachingAssignment({
+            token: requireString(payload, 'token'),
+            assignmentId: requireString(payload, 'assignmentId'),
+            subjectCode: requireString(payload, 'subjectCode'),
+            subjectName: requireString(payload, 'subjectName'),
+            maxScores: payload.maxScores as MaxScoresByPeriod,
+          }),
+        };
+      case 'getTeachingAssignmentDetail':
+        return {
+          ok: true,
+          data: backend.getTeachingAssignmentDetail(
+            requireString(payload, 'token'),
+            requireString(payload, 'assignmentId'),
+          ),
         };
 
       default:
