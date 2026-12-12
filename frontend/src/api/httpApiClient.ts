@@ -1,5 +1,6 @@
 import {
   ApiError,
+  type AcademicTerm,
   type ApiClient,
   type ApiResponse,
   type AuthenticatedAccount,
@@ -66,6 +67,19 @@ export function createHttpApiClient(
     },
     bulkImportTeachers(input) {
       return invoke<BulkImportResult>('bulkImportTeachers', { ...input });
+    },
+
+    listTerms(token) {
+      return invoke<AcademicTerm[]>('listTerms', { token });
+    },
+    createTerm(input) {
+      return invoke<AcademicTerm>('createTerm', { ...input });
+    },
+    setActiveTerm(input) {
+      return invoke<AcademicTerm>('setActiveTerm', { ...input });
+    },
+    setGradingPeriodStatus(input) {
+      return invoke<AcademicTerm>('setGradingPeriodStatus', { ...input });
     },
   };
 }

@@ -1,8 +1,11 @@
 import type {
+  AcademicTerm,
   AccountStatus,
   AuthenticatedAccount,
   BulkImportResult,
   BulkTeacherRowInput,
+  GradingPeriodKey,
+  GradingPeriodStatus,
   LoginResult,
   TeacherAccountSummary,
 } from './types.js';
@@ -43,6 +46,26 @@ export interface BulkImportTeachersInput {
   rows: readonly BulkTeacherRowInput[];
 }
 
+export interface CreateTermInput {
+  token: string;
+  academicYear: string;
+  termNumber: string;
+  displayLabel: string;
+  activate?: boolean;
+}
+
+export interface SetActiveTermInput {
+  token: string;
+  termId: string;
+}
+
+export interface SetGradingPeriodStatusInput {
+  token: string;
+  termId: string;
+  periodKey: GradingPeriodKey;
+  status: GradingPeriodStatus;
+}
+
 export interface ApiClient {
   login(input: LoginInput): Promise<LoginResult>;
   getSession(token: string): Promise<AuthenticatedAccount>;
@@ -54,4 +77,9 @@ export interface ApiClient {
   updateTeacher(input: UpdateTeacherInput): Promise<TeacherAccountSummary>;
   resetTeacherPassword(input: ResetTeacherPasswordInput): Promise<void>;
   bulkImportTeachers(input: BulkImportTeachersInput): Promise<BulkImportResult>;
+
+  listTerms(token: string): Promise<AcademicTerm[]>;
+  createTerm(input: CreateTermInput): Promise<AcademicTerm>;
+  setActiveTerm(input: SetActiveTermInput): Promise<AcademicTerm>;
+  setGradingPeriodStatus(input: SetGradingPeriodStatusInput): Promise<AcademicTerm>;
 }

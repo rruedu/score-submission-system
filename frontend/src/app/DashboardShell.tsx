@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ApiClient, AuthenticatedAccount } from '@shared/index.js';
 import { ChangePasswordForm } from './ChangePasswordForm.js';
 import { TeacherAccountsView } from './admin/TeacherAccountsView.js';
+import { TermsAndPeriodsView } from './admin/TermsAndPeriodsView.js';
 
 interface DashboardShellProps {
   api: ApiClient;
@@ -57,6 +58,9 @@ export function DashboardShell({
 
     if (account.role === 'admin' && activeSection === 'teachers') {
       return <TeacherAccountsView api={api} token={token} />;
+    }
+    if (account.role === 'admin' && activeSection === 'terms') {
+      return <TermsAndPeriodsView api={api} token={token} />;
     }
 
     return (

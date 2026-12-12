@@ -4,11 +4,11 @@
 
 **Blocked by:** 01: Walking Skeleton — Repo Bootstrap, Workbook Setup, Login & Password Change
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Admin can create Academic Terms (academic year, term number, display label) and switch which Academic Term is designated as active (ensuring at most one active Academic Term at a time).
-- [ ] Newly created Academic Terms initialize all four Grading Periods (`Pre-Midterm`, `Midterm`, `Post-Midterm`, `Final`) in `PeriodControls` as `Hidden` by default.
-- [ ] Admin can transition any Grading Period of the Active Academic Term between `Hidden`, `Open`, and `Locked`, with each change recorded in `AuditLogs`.
-- [ ] Queries scoped to non-active (past) Academic Terms treat all visible periods as `Locked` (read-only).
-- [ ] Teacher-facing endpoints omit `Hidden` Grading Periods when returning term/period metadata and reject non-Admin attempts to alter terms or global period states.
-- [ ] Vitest tests verify single-active-term switching, period state transitions, past-term read-only enforcement, and server-side filtering via `SheetStore` and `ApiClient` seams.
+- [x] Admin can create Academic Terms (academic year, term number, display label) and switch which Academic Term is designated as active (ensuring at most one active Academic Term at a time).
+- [x] Newly created Academic Terms initialize all four Grading Periods (`Pre-Midterm`, `Midterm`, `Post-Midterm`, `Final`) in `PeriodControls` as `Hidden` by default.
+- [x] Admin can transition any Grading Period of the Active Academic Term between `Hidden`, `Open`, and `Locked`, with each change recorded in `AuditLogs`.
+- [x] Queries scoped to non-active (past) Academic Terms treat all visible periods as `Locked` (read-only).
+- [x] Teacher-facing endpoints omit `Hidden` Grading Periods when returning term/period metadata and reject non-Admin attempts to alter terms or global period states.
+- [x] Vitest tests verify single-active-term switching, period state transitions, past-term read-only enforcement, and server-side filtering via `SheetStore` and `ApiClient` seams.

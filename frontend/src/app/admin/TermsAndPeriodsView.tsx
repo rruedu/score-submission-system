@@ -1,0 +1,220 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import {
+  GRADING_PERIOD_LABELS,
+  type AcademicTerm,
+  type ApiClient,
+  type GradingPeriodKey,
+  type GradingPeriodStatus,
+} from '@shared/index.js';
+import { getErrorMessage } from '../errors.js';
+
+interface TermsAndPeriodsViewProps {
+  api: ApiClient;
+  token: string;
+}
+
+export function TermsAndPeriodsView({ api, token }: TermsAndPeriodsViewProps) {
+  const [terms, setTerms] = useState<AcademicTerm[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  const [academicYear, setAcademicYear] = useState('');
+  const [termNumber, setTermNumber] = useState('');
+  const [activateOnCreate, setActivateOnCreate] = useState(true);
+
+  const loadTerms = useCallback(async () => {
+    setLoading(true);
+    setErrorMessage(null);
+    try {
+      setTerms(await api.listTerms(token));
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, 'โหลดข้อมูลภาคเรียนไม่สำเร็จ'));
+    } finally {
+      setLoading(false);
+    }
+  }, [api, token]);
+
+  useEffect(() => {
+    void loadTerms();
+  }, [loadTerms]);
+
+  const handleCreateTerm = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setErrorMessage(null);
+    setStatusMessage(null);
+    const label = `${termNumber.trim()}/${academicYear.trim()}`;
+    try {
+      await api.createTerm({
+        token,
+        academicYear,
+        termNumber,
+        displayLabel: label,
+        activate: activateOnCreate,
+      });
+      setAcademicYear('');
+      setTermNumber('');
+      setStatusMessage(`สร้างภาคเรียน ${label} เรียบร้อยแล้ว`);
+      await loadTerms();
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, 'สร้างภาคเรียนไม่สำเร็จ'));
+    }
+  };
+
+  const handleSetActive = async (termId: string) => {
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      await api.setActiveTerm({ token, termId });
+      await loadTerms();
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, 'ตั้งค่าภาคเรียนปัจจุบันไม่สำเร็จ'));
+    }
+  };
+
+  const handlePeriodStatusChange = async (
+    termId: string,
+    periodKey: GradingPeriodKey,
+    status: GradingPeriodStatus,
+  ) => {
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const updated = await api.setGradingPeriodStatus({
+        token,
+        termId,
+        periodKey,
+        status,
+      });
+      setTerms((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+      setStatusMessage(
+        `อัปเดตสถานะช่วงคะแนน ${GRADING_PERIOD_LABELS[periodKey]} แล้ว`,
+      );
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, 'เปลี่ยนสถานะช่วงคะแนนไม่สำเร็จ'));
+    }
+  };
+
+  return (
+    <div className="stack">
+      <section className="card">
+        <h2>ภาคเรียนและช่วงคะแนน</h2>
+        {errorMessage && (
+          <div className="alert alert-error" role="alert">
+            {errorMessage}
+          </div>
+        )}
+        {statusMessage && (
+          <div className="alert alert-success" role="status">
+            {statusMessage}
+          </div>
+        )}
+
+        <form onSubmit={handleCreateTerm} className="grid-form">
+          <label className="field">
+            <span>ปีการศึกษา</span>
+            <input
+              type="text"
+              placeholder="เช่น 2569"
+              value={academicYear}
+              onChange={(e) => setAcademicYear(e.target.value)}
+              required
+            />
+          </label>
+          <label className="field">
+            <span>ภาคเรียนที่</span>
+            <input
+              type="text"
+              placeholder="เช่น 1"
+              value={termNumber}
+              onChange={(e) => setTermNumber(e.target.value)}
+              required
+            />
+          </label>
+          <label className="checkbox-field">
+            <input
+              type="checkbox"
+              checked={activateOnCreate}
+              onChange={(e) => setActivateOnCreate(e.target.checked)}
+            />
+            <span>ตั้งเป็นภาคเรียนปัจจุบันทันที</span>
+          </label>
+          <div className="form-action-end">
+            <button type="submit" className="btn-primary">
+              สร้างภาคเรียน
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section className="card">
+        <h3>รายการภาคเรียน ({terms.length})</h3>
+        {loading ? (
+          <p>กำลังโหลด...</p>
+        ) : terms.length === 0 ? (
+          <p className="subtitle">ยังไม่มีภาคเรียนในระบบ</p>
+        ) : (
+          <div className="stack">
+            {terms.map((term) => (
+              <div key={term.id} className="subcard">
+                <div className="row-between">
+                  <div>
+                    <strong>{term.displayLabel}</strong>{' '}
+                    {term.isActive ? (
+                      <span className="badge badge-success">ภาคเรียนปัจจุบัน</span>
+                    ) : (
+                      <span className="badge badge-muted">ภาคเรียนเก่า (อ่านอย่างเดียว)</span>
+                    )}
+                  </div>
+                  {!term.isActive && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => void handleSetActive(term.id)}
+                    >
+                      ตั้งเป็นภาคเรียนปัจจุบัน
+                    </button>
+                  )}
+                </div>
+
+                <table className="data-table" style={{ marginTop: '0.75rem' }}>
+                  <thead>
+                    <tr>
+                      <th>ช่วงคะแนน</th>
+                      <th>สถานะการเปิดรับสำหรับครู</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {term.periodControls.map((control) => (
+                      <tr key={control.periodKey}>
+                        <td>{GRADING_PERIOD_LABELS[control.periodKey]}</td>
+                        <td>
+                          <select
+                            aria-label={`สถานะช่วงคะแนน ${GRADING_PERIOD_LABELS[control.periodKey]}`}
+                            value={control.status}
+                            disabled={!term.isActive}
+                            onChange={(e) =>
+                              void handlePeriodStatusChange(
+                                term.id,
+                                control.periodKey,
+                                e.target.value as GradingPeriodStatus,
+                              )
+                            }
+                          >
+                            <option value="hidden">ยังไม่เปิด (ซ่อนจากครู)</option>
+                            <option value="open">เปิดรับ (กรอก/แก้ไขได้)</option>
+                            <option value="locked">ปิดรับแล้ว (อ่านอย่างเดียว)</option>
+                          </select>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

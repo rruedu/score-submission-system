@@ -1,6 +1,8 @@
 import {
   AUTH_LIMITS,
   ApiError,
+  GRADING_PERIOD_ORDER,
+  type AcademicTerm,
   type AccountRole,
   type ApiClient,
   type AuthenticatedAccount,
@@ -42,6 +44,7 @@ export function createInMemoryApiClient(
   }
 
   const sessions = new Map<string, { username: string; expiresAtMs: number }>();
+  const terms: AcademicTerm[] = [];
   let idCounter = 0;
   const nextId = (prefix: string) => {
     idCounter += 1;
@@ -250,6 +253,84 @@ export function createInMemoryApiClient(
         accounts.set(rec.username, rec);
       }
       return { importedCount: prepared.length };
+    },
+
+    async listTerms(token) {
+      const account = requireAccountByToken(token);
+      return terms.map((term) => ({
+        ...term,
+        periodControls:
+          account.role === 'teacher'
+            ? term.periodControls
+                .filter((p) => p.status !== 'hidden')
+                .map((p) => ({
+                  ...p,
+                  status: term.isActive ? p.status : 'locked',
+                }))
+            : term.periodControls.map((p) => ({ ...p })),
+      }));
+    },
+
+    async createTerm(input) {
+      requireAdmin(input.token);
+      const academicYear = input.academicYear.trim();
+      const termNumber = input.termNumber.trim();
+      const displayLabel = input.displayLabel.trim() || `${termNumber}/${academicYear}`;
+      if (!academicYear || !termNumber) {
+        throw new ApiError('VALIDATION_ERROR', 'กรุณากรอกปีการศึกษาและภาคเรียน');
+      }
+      if (terms.some((t) => t.academicYear === academicYear && t.termNumber === termNumber)) {
+        throw new ApiError('CONFLICT', `ภาคเรียน ${displayLabel} มีอยู่ในระบบแล้ว`);
+      }
+      const timestamp = nowIso();
+      if (input.activate) {
+        for (const t of terms) {
+          t.isActive = false;
+        }
+      }
+      const created: AcademicTerm = {
+        id: nextId('term'),
+        academicYear,
+        termNumber,
+        displayLabel,
+        isActive: Boolean(input.activate),
+        createdAt: timestamp,
+        periodControls: GRADING_PERIOD_ORDER.map((periodKey) => ({
+          periodKey,
+          status: 'hidden',
+          updatedAt: timestamp,
+        })),
+      };
+      terms.push(created);
+      return structuredClone(created);
+    },
+
+    async setActiveTerm(input) {
+      requireAdmin(input.token);
+      const target = terms.find((t) => t.id === input.termId);
+      if (!target) {
+        throw new ApiError('NOT_FOUND', 'ไม่พบข้อมูลภาคเรียน');
+      }
+      for (const t of terms) {
+        t.isActive = t.id === input.termId;
+      }
+      return structuredClone(target);
+    },
+
+    async setGradingPeriodStatus(input) {
+      requireAdmin(input.token);
+      const target = terms.find((t) => t.id === input.termId);
+      if (!target) {
+        throw new ApiError('NOT_FOUND', 'ไม่พบข้อมูลภาคเรียน');
+      }
+      const control = target.periodControls.find(
+        (p) => p.periodKey === input.periodKey,
+      );
+      if (control) {
+        control.status = input.status;
+        control.updatedAt = nowIso();
+      }
+      return structuredClone(target);
     },
   };
 }

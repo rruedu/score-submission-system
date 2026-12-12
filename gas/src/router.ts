@@ -1,4 +1,9 @@
-import { ApiError, type ApiResponse } from '@shared/index.js';
+import {
+  ApiError,
+  type ApiResponse,
+  type GradingPeriodKey,
+  type GradingPeriodStatus,
+} from '@shared/index.js';
 import type { Backend } from './backend.js';
 
 export interface ActionEnvelope {
@@ -90,6 +95,41 @@ export function handleAction(
           data: backend.bulkImportTeachers({
             token: requireString(payload, 'token'),
             rows: payload.rows,
+          }),
+        };
+
+      case 'listTerms':
+        return {
+          ok: true,
+          data: backend.listTerms(requireString(payload, 'token')),
+        };
+      case 'createTerm':
+        return {
+          ok: true,
+          data: backend.createTerm({
+            token: requireString(payload, 'token'),
+            academicYear: requireString(payload, 'academicYear'),
+            termNumber: requireString(payload, 'termNumber'),
+            displayLabel: requireString(payload, 'displayLabel'),
+            activate: Boolean(payload.activate),
+          }),
+        };
+      case 'setActiveTerm':
+        return {
+          ok: true,
+          data: backend.setActiveTerm({
+            token: requireString(payload, 'token'),
+            termId: requireString(payload, 'termId'),
+          }),
+        };
+      case 'setGradingPeriodStatus':
+        return {
+          ok: true,
+          data: backend.setGradingPeriodStatus({
+            token: requireString(payload, 'token'),
+            termId: requireString(payload, 'termId'),
+            periodKey: requireString(payload, 'periodKey') as GradingPeriodKey,
+            status: requireString(payload, 'status') as GradingPeriodStatus,
           }),
         };
 

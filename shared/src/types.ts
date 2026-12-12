@@ -39,6 +39,44 @@ export interface BulkImportResult {
   importedCount: number;
 }
 
+export type GradingPeriodKey =
+  | 'pre_midterm'
+  | 'midterm'
+  | 'post_midterm'
+  | 'final';
+
+export type GradingPeriodStatus = 'hidden' | 'open' | 'locked';
+
+export const GRADING_PERIOD_ORDER: readonly GradingPeriodKey[] = [
+  'pre_midterm',
+  'midterm',
+  'post_midterm',
+  'final',
+];
+
+export const GRADING_PERIOD_LABELS: Record<GradingPeriodKey, string> = {
+  pre_midterm: 'ก่อนกลางภาค',
+  midterm: 'กลางภาค',
+  post_midterm: 'หลังกลางภาค',
+  final: 'ปลายภาค',
+};
+
+export interface PeriodControl {
+  periodKey: GradingPeriodKey;
+  status: GradingPeriodStatus;
+  updatedAt: string;
+}
+
+export interface AcademicTerm {
+  id: string;
+  academicYear: string;
+  termNumber: string;
+  displayLabel: string;
+  isActive: boolean;
+  createdAt: string;
+  periodControls: PeriodControl[];
+}
+
 export type ApiErrorCode =
   | 'UNAUTHORIZED'
   | 'FORBIDDEN'
