@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   GRADING_PERIOD_LABELS,
   GRADING_PERIOD_ORDER,
-  type AcademicTerm,
   type AdminDashboardData,
   type ApiClient,
   type GradingPeriodKey,
@@ -14,6 +13,7 @@ import {
   downloadSingleAssignmentXlsx,
 } from '../../utils/adminExport.js';
 import { getErrorMessage } from '../errors.js';
+import { useAcademicTerms } from '../useAcademicTerms.js';
 
 interface AdminDashboardViewProps {
   api: ApiClient;
@@ -27,8 +27,8 @@ const SUBMISSION_STATUS_LABELS: Record<SubmissionStatus, string> = {
 };
 
 export function AdminDashboardView({ api, token }: AdminDashboardViewProps) {
-  const [terms, setTerms] = useState<AcademicTerm[]>([]);
-  const [selectedTermId, setSelectedTermId] = useState('');
+  const { terms, selectedTermId, setSelectedTermId, termsLoading, termsError } =
+    useAcademicTerms(api, token);
   const [dashboard, setDashboard] = useState<AdminDashboardData | null>(null);
   const [inspectedDetail, setInspectedDetail] =
     useState<TeachingAssignmentDetail | null>(null);
@@ -43,34 +43,14 @@ export function AdminDashboardView({ api, token }: AdminDashboardViewProps) {
   const [statusFilter, setStatusFilter] = useState<SubmissionStatus | ''>('');
 
   useEffect(() => {
-    let cancelled = false;
-    api
-      .listTerms(token)
-      .then((termList) => {
-        if (cancelled) {
-          return;
-        }
-        setTerms(termList);
-        const active = termList.find((t) => t.isActive) ?? termList[0];
-        if (active) {
-          setSelectedTermId(active.id);
-        } else {
-          setLoading(false);
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setErrorMessage(getErrorMessage(error, 'โหลดภาคเรียนไม่สำเร็จ'));
-          setLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [api, token]);
+    if (termsError) {
+      setErrorMessage(termsError);
+    }
+  }, [termsError]);
 
   const loadDashboard = useCallback(async () => {
     if (!selectedTermId) {
+      setLoading(false);
       return;
     }
     setLoading(true);
@@ -86,8 +66,10 @@ export function AdminDashboardView({ api, token }: AdminDashboardViewProps) {
   }, [api, token, selectedTermId]);
 
   useEffect(() => {
-    void loadDashboard();
-  }, [loadDashboard]);
+    if (!termsLoading) {
+      void loadDashboard();
+    }
+  }, [termsLoading, loadDashboard]);
 
   const distinctGrades = useMemo(
     () =>

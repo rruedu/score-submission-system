@@ -4,6 +4,7 @@ import {
   type ConsolidatedExportData,
   type TeachingAssignmentDetail,
 } from '@shared/index.js';
+import { sumVisibleScores } from './scoreSummary.js';
 import { createXlsxBytes, triggerFileDownload } from './spreadsheet.js';
 
 export interface ExportSheetDef {
@@ -26,23 +27,17 @@ export function buildSingleAssignmentExportRows(
   ];
 
   const rows = students.map((st) => {
-    let total = 0;
-    let hasAny = false;
     const periodVals = GRADING_PERIOD_ORDER.map((k) => {
       const val = st.scores[k];
-      if (val !== null && val !== undefined) {
-        total += val;
-        hasAny = true;
-        return val;
-      }
-      return '';
+      return val !== null && val !== undefined ? val : '';
     });
+    const { total } = sumVisibleScores(st.scores, GRADING_PERIOD_ORDER);
     return [
       st.seatNumber,
       st.studentCode,
       st.fullName,
       ...periodVals,
-      hasAny ? Number(total.toFixed(2)) : '',
+      total ?? '',
     ];
   });
 
@@ -60,24 +55,18 @@ export function buildConsolidatedExportSheets(
       'รหัสนักเรียน',
       'ชื่อ-นามสกุล',
       ...GRADING_PERIOD_ORDER.map((k) => GRADING_PERIOD_LABELS[k]),
-      'คะแนนรวม',
+      'ผลคะแนนรวม',
     ],
   ];
 
   const perSubjectSheets: ExportSheetDef[] = [];
   for (const detail of data.assignments) {
     for (const st of detail.students) {
-      let total = 0;
-      let hasAny = false;
       const periodVals = GRADING_PERIOD_ORDER.map((k) => {
         const val = st.scores[k];
-        if (val !== null && val !== undefined) {
-          total += val;
-          hasAny = true;
-          return val;
-        }
-        return '';
+        return val !== null && val !== undefined ? val : '';
       });
+      const { total } = sumVisibleScores(st.scores, GRADING_PERIOD_ORDER);
       summaryRows.push([
         detail.assignment.subjectCode,
         detail.assignment.subjectName,
@@ -85,12 +74,12 @@ export function buildConsolidatedExportSheets(
         st.studentCode,
         st.fullName,
         ...periodVals,
-        hasAny ? Number(total.toFixed(2)) : '',
+        total ?? '',
       ]);
     }
 
     perSubjectSheets.push({
-      name: detail.assignment.subjectCode.slice(0, 31) || 'Subject',
+      name: detail.assignment.subjectCode.slice(0, 31) || 'TeachingAssignment',
       rows: buildSingleAssignmentExportRows(detail),
     });
   }

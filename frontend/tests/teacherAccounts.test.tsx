@@ -50,9 +50,12 @@ describe('Admin Teacher accounts and bulk import UI', () => {
       await screen.findByText(/ซ้ำกับบัญชีที่มีอยู่/),
     ).toBeInTheDocument();
 
+    // Valid row in the mixed batch can still be imported directly while invalid row is skipped
+    await user.click(screen.getByRole('button', { name: 'ยืนยันนำเข้าบัญชีครู' }));
+    expect(await screen.findByText('ครูสมหญิง')).toBeInTheDocument();
+
     const csvValid = createCsvWithBom([
       ['username', 'fullName', 'password'],
-      ['teacher2', 'ครูสมหญิง', 'Pass5678'],
       ['teacher3', 'ครูมานี', 'Pass9012'],
     ]);
     await user.upload(
@@ -61,7 +64,6 @@ describe('Admin Teacher accounts and bulk import UI', () => {
     );
 
     await user.click(await screen.findByRole('button', { name: 'ยืนยันนำเข้าบัญชีครู' }));
-    expect(await screen.findByText('ครูสมหญิง')).toBeInTheDocument();
-    expect(screen.getByText('ครูมานี')).toBeInTheDocument();
+    expect(await screen.findByText('ครูมานี')).toBeInTheDocument();
   });
 });

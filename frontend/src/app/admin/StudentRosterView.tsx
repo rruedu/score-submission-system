@@ -7,7 +7,6 @@ import {
   type FormEvent,
 } from 'react';
 import type {
-  AcademicTerm,
   ApiClient,
   BulkStudentRowInput,
   StudentRecord,
@@ -15,6 +14,7 @@ import type {
 } from '@shared/index.js';
 import { parseSpreadsheetFile } from '../../utils/spreadsheet.js';
 import { getErrorMessage } from '../errors.js';
+import { useAcademicTerms } from '../useAcademicTerms.js';
 
 interface StudentRosterViewProps {
   api: ApiClient;
@@ -33,9 +33,9 @@ interface ParsedStudentPreviewRow {
 }
 
 export function StudentRosterView({ api, token }: StudentRosterViewProps) {
-  const [terms, setTerms] = useState<AcademicTerm[]>([]);
-  const [selectedTermId, setSelectedTermId] = useState('');
-  const [students, setStudents] = useState<StudentRecord[]>([]);
+  const { terms, selectedTermId, setSelectedTermId, termsLoading, termsError } =
+    useAcademicTerms(api, token);
+  const [allStudents, setAllStudents] = useState<StudentRecord[]>([]);
   const [gradeFilter, setGradeFilter] = useState('');
   const [roomFilter, setRoomFilter] = useState('');
   const [loading, setLoading] = useState(true);
@@ -48,37 +48,24 @@ export function StudentRosterView({ api, token }: StudentRosterViewProps) {
   const [room, setRoom] = useState('');
   const [seatNumber, setSeatNumber] = useState('');
 
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editStudentCode, setEditStudentCode] = useState('');
+  const [editFullName, setEditFullName] = useState('');
+  const [editGradeLevel, setEditGradeLevel] = useState('');
+  const [editRoom, setEditRoom] = useState('');
+  const [editSeatNumber, setEditSeatNumber] = useState('');
+
   const [previewRows, setPreviewRows] = useState<ParsedStudentPreviewRow[]>([]);
 
   useEffect(() => {
-    let cancelled = false;
-    api
-      .listTerms(token)
-      .then((termList) => {
-        if (cancelled) {
-          return;
-        }
-        setTerms(termList);
-        const active = termList.find((t) => t.isActive) ?? termList[0];
-        if (active) {
-          setSelectedTermId(active.id);
-        } else {
-          setLoading(false);
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setErrorMessage(getErrorMessage(error, 'โหลดภาคเรียนไม่สำเร็จ'));
-          setLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [api, token]);
+    if (termsError) {
+      setErrorMessage(termsError);
+    }
+  }, [termsError]);
 
   const loadStudents = useCallback(async () => {
     if (!selectedTermId) {
+      setLoading(false);
       return;
     }
     setLoading(true);
@@ -87,31 +74,41 @@ export function StudentRosterView({ api, token }: StudentRosterViewProps) {
       const list = await api.listStudents({
         token,
         termId: selectedTermId,
-        gradeLevel: gradeFilter || undefined,
-        room: roomFilter || undefined,
       });
-      setStudents(list);
+      setAllStudents(list);
     } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'โหลดรายชื่อนักเรียนไม่สำเร็จ'));
+      setErrorMessage(getErrorMessage(error, 'โหลดทะเบียนนักเรียนไม่สำเร็จ'));
     } finally {
       setLoading(false);
     }
-  }, [api, token, selectedTermId, gradeFilter, roomFilter]);
+  }, [api, token, selectedTermId]);
 
   useEffect(() => {
-    void loadStudents();
-  }, [loadStudents]);
+    if (!termsLoading) {
+      void loadStudents();
+    }
+  }, [termsLoading, loadStudents]);
 
   const distinctGrades = useMemo(
-    () => [...new Set(students.map((s) => s.gradeLevel))].sort(),
-    [students],
+    () => [...new Set(allStudents.map((s) => s.gradeLevel))].sort(),
+    [allStudents],
   );
   const distinctRooms = useMemo(
     () =>
-      [...new Set(students.map((s) => s.room))].sort((a, b) =>
+      [...new Set(allStudents.map((s) => s.room))].sort((a, b) =>
         a.localeCompare(b, 'th', { numeric: true }),
       ),
-    [students],
+    [allStudents],
+  );
+
+  const filteredStudents = useMemo(
+    () =>
+      allStudents.filter(
+        (s) =>
+          (!gradeFilter || s.gradeLevel === gradeFilter) &&
+          (!roomFilter || s.room === roomFilter),
+      ),
+    [allStudents, gradeFilter, roomFilter],
   );
 
   const handleAddStudent = async (event: FormEvent<HTMLFormElement>) => {
@@ -139,6 +136,29 @@ export function StudentRosterView({ api, token }: StudentRosterViewProps) {
       await loadStudents();
     } catch (error) {
       setErrorMessage(getErrorMessage(error, 'ไม่สามารถเพิ่มนักเรียนได้'));
+    }
+  };
+
+  const handleSaveStudentEdit = async (student: StudentRecord) => {
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      await api.upsertStudent({
+        token,
+        studentId: student.id,
+        termId: student.termId,
+        studentCode: editStudentCode,
+        fullName: editFullName,
+        gradeLevel: editGradeLevel,
+        room: editRoom,
+        seatNumber: Number(editSeatNumber || '0'),
+        status: student.status,
+      });
+      setEditingId(null);
+      setStatusMessage('แก้ไขข้อมูลนักเรียนเรียบร้อยแล้ว');
+      await loadStudents();
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, 'แก้ไขข้อมูลนักเรียนไม่สำเร็จ'));
     }
   };
 
@@ -173,7 +193,7 @@ export function StudentRosterView({ api, token }: StudentRosterViewProps) {
 
     try {
       const parsed = await parseSpreadsheetFile(file);
-      const existingCodes = new Set(students.map((s) => s.studentCode));
+      const existingCodes = new Set(allStudents.map((s) => s.studentCode));
       const seen = new Set<string>();
 
       const preview: ParsedStudentPreviewRow[] = parsed.rows.map((row) => {
@@ -213,19 +233,19 @@ export function StudentRosterView({ api, token }: StudentRosterViewProps) {
 
       setPreviewRows(preview);
     } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'ไม่สามารถอ่านไฟล์รายชื่อนักเรียนได้'));
+      setErrorMessage(getErrorMessage(error, 'ไม่สามารถอ่านไฟล์ทะเบียนนักเรียนได้'));
     }
   };
 
-  const hasPreviewErrors = previewRows.some((r) => Boolean(r.error));
+  const validPreviewRows = previewRows.filter((r) => !r.error);
 
   const handleCommitBulkImport = async () => {
-    if (!selectedTermId || previewRows.length === 0 || hasPreviewErrors) {
+    if (!selectedTermId || validPreviewRows.length === 0) {
       return;
     }
     setErrorMessage(null);
     setStatusMessage(null);
-    const rows: BulkStudentRowInput[] = previewRows.map((r) => ({
+    const rows: BulkStudentRowInput[] = validPreviewRows.map((r) => ({
       studentCode: r.studentCode,
       fullName: r.fullName,
       gradeLevel: r.gradeLevel,
@@ -247,7 +267,7 @@ export function StudentRosterView({ api, token }: StudentRosterViewProps) {
     }
   };
 
-  if (terms.length === 0 && !loading) {
+  if (terms.length === 0 && !termsLoading && !loading) {
     return (
       <section className="card">
         <h2>ทะเบียนนักเรียนกลาง</h2>
@@ -355,7 +375,7 @@ export function StudentRosterView({ api, token }: StudentRosterViewProps) {
           <code>gradeLevel</code>, <code>room</code>, <code>seatNumber</code>
         </p>
         <label className="field">
-          <span>นำเข้าไฟล์รายชื่อนักเรียน (.xlsx / .csv)</span>
+          <span>นำเข้าไฟล์ข้อมูลนักเรียน (.xlsx / .csv)</span>
           <input type="file" accept=".xlsx,.csv" onChange={handleFileChange} />
         </label>
 
@@ -391,7 +411,7 @@ export function StudentRosterView({ api, token }: StudentRosterViewProps) {
               <button
                 type="button"
                 className="btn-primary"
-                disabled={hasPreviewErrors}
+                disabled={validPreviewRows.length === 0}
                 onClick={() => void handleCommitBulkImport()}
               >
                 ยืนยันนำเข้านักเรียน
@@ -410,7 +430,7 @@ export function StudentRosterView({ api, token }: StudentRosterViewProps) {
 
       <section className="card">
         <div className="row-between">
-          <h3>รายชื่อนักเรียน ({students.length})</h3>
+          <h3>ทะเบียนนักเรียน ({filteredStudents.length})</h3>
           <div className="row-actions">
             <label className="field">
               <span>กรองระดับชั้น</span>
@@ -445,8 +465,8 @@ export function StudentRosterView({ api, token }: StudentRosterViewProps) {
 
         {loading ? (
           <p>กำลังโหลด...</p>
-        ) : students.length === 0 ? (
-          <p className="subtitle">ยังไม่มีรายชื่อนักเรียนในเงื่อนไขที่เลือก</p>
+        ) : filteredStudents.length === 0 ? (
+          <p className="subtitle">ยังไม่มีข้อมูลนักเรียนในเงื่อนไขที่เลือก</p>
         ) : (
           <table className="data-table">
             <thead>
@@ -460,34 +480,129 @@ export function StudentRosterView({ api, token }: StudentRosterViewProps) {
               </tr>
             </thead>
             <tbody>
-              {students.map((student) => (
+              {filteredStudents.map((student) => (
                 <tr key={student.id}>
-                  <td>{student.studentCode}</td>
-                  <td>{student.fullName}</td>
-                  <td>
-                    {student.gradeLevel}/{student.room}
-                  </td>
-                  <td>{student.seatNumber}</td>
-                  <td>
-                    <span
-                      className={
-                        student.status === 'active'
-                          ? 'badge badge-success'
-                          : 'badge badge-muted'
-                      }
-                    >
-                      {student.status === 'active' ? 'กำลังเรียน' : 'ย้ายออกแล้ว'}
-                    </span>
-                  </td>
-                  <td>
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={() => void handleToggleStatus(student)}
-                    >
-                      {student.status === 'active' ? 'ย้ายออก' : 'คืนสถานะปกติ'}
-                    </button>
-                  </td>
+                  {editingId === student.id ? (
+                    <>
+                      <td>
+                        <input
+                          type="text"
+                          aria-label="แก้ไขรหัสนักเรียน"
+                          value={editStudentCode}
+                          onChange={(e) => setEditStudentCode(e.target.value)}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="text"
+                          aria-label="แก้ไขชื่อนักเรียน"
+                          value={editFullName}
+                          onChange={(e) => setEditFullName(e.target.value)}
+                        />
+                      </td>
+                      <td>
+                        <div className="row-actions">
+                          <input
+                            type="text"
+                            aria-label="แก้ไขระดับชั้น"
+                            style={{ width: '64px' }}
+                            value={editGradeLevel}
+                            onChange={(e) => setEditGradeLevel(e.target.value)}
+                          />
+                          <input
+                            type="text"
+                            aria-label="แก้ไขห้อง"
+                            style={{ width: '56px' }}
+                            value={editRoom}
+                            onChange={(e) => setEditRoom(e.target.value)}
+                          />
+                        </div>
+                      </td>
+                      <td>
+                        <input
+                          type="number"
+                          aria-label="แก้ไขเลขที่"
+                          style={{ width: '64px' }}
+                          value={editSeatNumber}
+                          onChange={(e) => setEditSeatNumber(e.target.value)}
+                        />
+                      </td>
+                      <td>
+                        <span
+                          className={
+                            student.status === 'active'
+                              ? 'badge badge-success'
+                              : 'badge badge-muted'
+                          }
+                        >
+                          {student.status === 'active' ? 'กำลังเรียน' : 'ย้ายออกแล้ว'}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="row-actions">
+                          <button
+                            type="button"
+                            className="btn-primary"
+                            onClick={() => void handleSaveStudentEdit(student)}
+                          >
+                            บันทึก
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={() => setEditingId(null)}
+                          >
+                            ยกเลิก
+                          </button>
+                        </div>
+                      </td>
+                    </>
+                  ) : (
+                    <>
+                      <td>{student.studentCode}</td>
+                      <td>{student.fullName}</td>
+                      <td>
+                        {student.gradeLevel}/{student.room}
+                      </td>
+                      <td>{student.seatNumber}</td>
+                      <td>
+                        <span
+                          className={
+                            student.status === 'active'
+                              ? 'badge badge-success'
+                              : 'badge badge-muted'
+                          }
+                        >
+                          {student.status === 'active' ? 'กำลังเรียน' : 'ย้ายออกแล้ว'}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="row-actions">
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={() => {
+                              setEditingId(student.id);
+                              setEditStudentCode(student.studentCode);
+                              setEditFullName(student.fullName);
+                              setEditGradeLevel(student.gradeLevel);
+                              setEditRoom(student.room);
+                              setEditSeatNumber(String(student.seatNumber));
+                            }}
+                          >
+                            แก้ไข
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={() => void handleToggleStatus(student)}
+                          >
+                            {student.status === 'active' ? 'ย้ายออก' : 'คืนสถานะปกติ'}
+                          </button>
+                        </div>
+                      </td>
+                    </>
+                  )}
                 </tr>
               ))}
             </tbody>

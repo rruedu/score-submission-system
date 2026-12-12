@@ -325,6 +325,11 @@ body {
 }
 
 @media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
   .topbar,
   .sidebar,
   .no-print {
@@ -345,6 +350,15 @@ body {
     border: none;
     box-shadow: none;
     padding: 0;
+  }
+
+  .data-table thead {
+    display: table-header-group;
+  }
+
+  .data-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 
   .slips-grid {

@@ -4,13 +4,11 @@ import {
   useMemo,
   useRef,
   useState,
-  type ChangeEvent,
   type ClipboardEvent,
   type KeyboardEvent,
 } from 'react';
 import {
   GRADING_PERIOD_LABELS,
-  type AcademicTerm,
   type ApiClient,
   type GradingPeriodKey,
   type ScoreCellUpdate,
@@ -19,13 +17,13 @@ import {
   type TeachingAssignmentSummary,
 } from '@shared/index.js';
 import {
-  buildBatchUpdatesFromPreview,
   downloadScoreFormCsv,
   downloadScoreFormXlsx,
-  parseScoreFormFile,
-  type ParsedScoreFormPreview,
 } from '../../utils/scoreForm.js';
+import { sumVisibleScores } from '../../utils/scoreSummary.js';
 import { getErrorMessage } from '../errors.js';
+import { useAcademicTerms } from '../useAcademicTerms.js';
+import { ScoreFormImportSection } from './ScoreFormImportSection.js';
 
 interface ScoreEntryGridViewProps {
   api: ApiClient;
@@ -76,8 +74,8 @@ export function ScoreEntryGridView({
   initialAssignmentId,
   onDirtyChange,
 }: ScoreEntryGridViewProps) {
-  const [terms, setTerms] = useState<AcademicTerm[]>([]);
-  const [selectedTermId, setSelectedTermId] = useState('');
+  const { terms, selectedTermId, setSelectedTermId, termsLoading, termsError } =
+    useAcademicTerms(api, token);
   const [assignments, setAssignments] = useState<TeachingAssignmentSummary[]>([]);
   const [selectedAssignmentId, setSelectedAssignmentId] = useState(
     initialAssignmentId ?? '',
@@ -88,11 +86,6 @@ export function ScoreEntryGridView({
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [uploadedScoreFile, setUploadedScoreFile] = useState<File | null>(null);
-  const [clearBlanksOnImport, setClearBlanksOnImport] = useState(false);
-  const [formPreview, setFormPreview] = useState<ParsedScoreFormPreview | null>(
-    null,
-  );
 
   const cellInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
@@ -103,34 +96,17 @@ export function ScoreEntryGridView({
   }, [initialAssignmentId]);
 
   useEffect(() => {
-    let cancelled = false;
-    api
-      .listTerms(token)
-      .then((termList) => {
-        if (cancelled) {
-          return;
-        }
-        setTerms(termList);
-        const active = termList.find((t) => t.isActive) ?? termList[0];
-        if (active) {
-          setSelectedTermId(active.id);
-        } else {
-          setLoading(false);
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setErrorMessage(getErrorMessage(error, 'โหลดภาคเรียนไม่สำเร็จ'));
-          setLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [api, token]);
+    if (termsError) {
+      setErrorMessage(termsError);
+    }
+  }, [termsError]);
 
   useEffect(() => {
+    if (termsLoading) {
+      return;
+    }
     if (!selectedTermId) {
+      setLoading(false);
       return;
     }
     let cancelled = false;
@@ -148,8 +124,7 @@ export function ScoreEntryGridView({
           setLoading(false);
           return;
         }
-        const stillExists = list.some((a) => a.id === selectedAssignmentId);
-        if (!stillExists) {
+        if (!list.some((a) => a.id === selectedAssignmentId)) {
           setSelectedAssignmentId(list[0]!.id);
         }
       })
@@ -162,7 +137,7 @@ export function ScoreEntryGridView({
     return () => {
       cancelled = true;
     };
-  }, [api, token, selectedTermId, selectedAssignmentId]);
+  }, [api, token, selectedTermId, selectedAssignmentId, termsLoading]);
 
   const hydrateFromDetail = useCallback((nextDetail: TeachingAssignmentDetail) => {
     setDetail(nextDetail);
@@ -378,6 +353,28 @@ export function ScoreEntryGridView({
     }
   };
 
+  const handleConfirmFormImport = async (updates: ScoreCellUpdate[]) => {
+    if (!detail) {
+      return;
+    }
+    setSaving(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const updated = await api.saveScoreBatch({
+        token,
+        assignmentId: detail.assignment.id,
+        updates,
+      });
+      hydrateFromDetail(updated);
+      setStatusMessage('นำเข้าคะแนนจากไฟล์เรียบร้อยแล้ว');
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, 'นำเข้าคะแนนจากไฟล์ไม่สำเร็จ'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleSubmitPeriod = async (periodKey: GradingPeriodKey) => {
     if (!detail || isDirty) {
       return;
@@ -409,71 +406,12 @@ export function ScoreEntryGridView({
     ) {
       return;
     }
-    setUploadedScoreFile(null);
-    setFormPreview(null);
     fn();
-  };
-
-  useEffect(() => {
-    if (!uploadedScoreFile || !detail) {
-      return;
-    }
-    let cancelled = false;
-    parseScoreFormFile(uploadedScoreFile, detail, clearBlanksOnImport)
-      .then((preview) => {
-        if (!cancelled) {
-          setFormPreview(preview);
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setErrorMessage(
-            getErrorMessage(error, 'ไม่สามารถอ่านไฟล์ฟอร์มคะแนนได้'),
-          );
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [uploadedScoreFile, detail, clearBlanksOnImport]);
-
-  const handleScoreFormUpload = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) {
-      return;
-    }
-    setErrorMessage(null);
-    setStatusMessage(null);
-    setUploadedScoreFile(file);
-  };
-
-  const handleConfirmFormImport = async () => {
-    if (!detail || !formPreview || formPreview.hasErrors) {
-      return;
-    }
-    const updates = buildBatchUpdatesFromPreview(formPreview, detail);
-    setSaving(true);
-    setErrorMessage(null);
-    setStatusMessage(null);
-    try {
-      const updated = await api.saveScoreBatch({
-        token,
-        assignmentId: detail.assignment.id,
-        updates,
-      });
-      hydrateFromDetail(updated);
-      setUploadedScoreFile(null);
-      setFormPreview(null);
-      setStatusMessage('นำเข้าคะแนนจากไฟล์เรียบร้อยแล้ว');
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'นำเข้าคะแนนจากไฟล์ไม่สำเร็จ'));
-    } finally {
-      setSaving(false);
-    }
   };
 
   const visiblePeriods = detail?.assignment.visiblePeriods ?? [];
   const openPeriods = visiblePeriods.filter((p) => p.status === 'open');
+  const visibleKeys = visiblePeriods.map((p) => p.periodKey);
 
   return (
     <div className="stack">
@@ -589,85 +527,12 @@ export function ScoreEntryGridView({
             </div>
 
             {openPeriods.length > 0 && (
-              <div className="subcard">
-                <div className="row-between">
-                  <label className="field">
-                    <span>นำเข้าไฟล์ฟอร์มคะแนน (.xlsx / .csv)</span>
-                    <input
-                      type="file"
-                      accept=".xlsx,.csv"
-                      onChange={handleScoreFormUpload}
-                    />
-                  </label>
-                  <label className="checkbox-field">
-                    <input
-                      type="checkbox"
-                      checked={clearBlanksOnImport}
-                      onChange={(e) => setClearBlanksOnImport(e.target.checked)}
-                    />
-                    <span>ล้างค่าเดิมเมื่อช่องในไฟล์ว่าง</span>
-                  </label>
-                </div>
-
-                {formPreview && (
-                  <div className="stack" style={{ marginTop: '0.75rem' }}>
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th>แถว</th>
-                          <th>รหัสนักเรียน</th>
-                          <th>ชื่อ-นามสกุล</th>
-                          <th>การเปลี่ยนแปลง / ผลตรวจ</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {formPreview.rows.map((row) => (
-                          <tr
-                            key={row.rowNumber}
-                            className={row.errors.length > 0 ? 'row-error' : ''}
-                          >
-                            <td>{row.rowNumber}</td>
-                            <td>{row.studentCode}</td>
-                            <td>{row.studentName || '-'}</td>
-                            <td>
-                              {row.errors.length > 0
-                                ? row.errors.join(', ')
-                                : row.changes.length === 0
-                                  ? 'ไม่มีการเปลี่ยนแปลง'
-                                  : row.changes
-                                      .map(
-                                        (c) =>
-                                          `${GRADING_PERIOD_LABELS[c.periodKey]}: ${c.before ?? 'ว่าง'} → ${c.after ?? 'ว่าง'}`,
-                                      )
-                                      .join(' | ')}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                    <div className="row-actions">
-                      <button
-                        type="button"
-                        className="btn-primary"
-                        disabled={formPreview.hasErrors || saving}
-                        onClick={() => void handleConfirmFormImport()}
-                      >
-                        ยืนยันนำเข้าคะแนนจากไฟล์
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        onClick={() => {
-                          setUploadedScoreFile(null);
-                          setFormPreview(null);
-                        }}
-                      >
-                        ยกเลิกพรีวิวไฟล์
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
+              <ScoreFormImportSection
+                detail={detail}
+                saving={saving}
+                onImportConfirm={handleConfirmFormImport}
+                onParseError={setErrorMessage}
+              />
             )}
 
             {openPeriods.length > 0 && (
@@ -714,19 +579,18 @@ export function ScoreEntryGridView({
                 </thead>
                 <tbody>
                   {detail.students.map((student, rowIdx) => {
-                    let visibleSum = 0;
-                    let hasAnyValue = false;
+                    const draftNumeric: Partial<Record<GradingPeriodKey, number | null>> =
+                      {};
                     for (const period of visiblePeriods) {
-                      const raw =
-                        draftCells[
-                          cellKey(student.studentId, period.periodKey)
-                        ] ?? '';
-                      const check = validateCellDraft(raw, period.maxScore);
-                      if (check.valid && check.numeric !== null) {
-                        visibleSum += check.numeric;
-                        hasAnyValue = true;
-                      }
+                      const check = validateCellDraft(
+                        draftCells[cellKey(student.studentId, period.periodKey)] ?? '',
+                        period.maxScore,
+                      );
+                      draftNumeric[period.periodKey] = check.valid
+                        ? check.numeric
+                        : null;
                     }
+                    const { total } = sumVisibleScores(draftNumeric, visibleKeys);
 
                     return (
                       <tr key={student.studentId}>
@@ -772,9 +636,7 @@ export function ScoreEntryGridView({
                             </td>
                           );
                         })}
-                        <td>
-                          {hasAnyValue ? Number(visibleSum.toFixed(2)) : '-'}
-                        </td>
+                        <td>{total ?? '-'}</td>
                       </tr>
                     );
                   })}

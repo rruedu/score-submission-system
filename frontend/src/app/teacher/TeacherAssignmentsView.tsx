@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   GRADING_PERIOD_LABELS,
   GRADING_PERIOD_ORDER,
-  type AcademicTerm,
   type ApiClient,
   type MaxScoresByPeriod,
   type RoomOption,
@@ -10,6 +9,7 @@ import {
   type TeachingAssignmentSummary,
 } from '@shared/index.js';
 import { getErrorMessage } from '../errors.js';
+import { useAcademicTerms } from '../useAcademicTerms.js';
 
 interface TeacherAssignmentsViewProps {
   api: ApiClient;
@@ -31,8 +31,8 @@ export function TeacherAssignmentsView({
   onOpenScoreGrid,
   onOpenReport,
 }: TeacherAssignmentsViewProps) {
-  const [terms, setTerms] = useState<AcademicTerm[]>([]);
-  const [selectedTermId, setSelectedTermId] = useState('');
+  const { terms, selectedTermId, setSelectedTermId, termsLoading, termsError } =
+    useAcademicTerms(api, token);
   const [rooms, setRooms] = useState<RoomOption[]>([]);
   const [assignments, setAssignments] = useState<TeachingAssignmentSummary[]>([]);
   const [selectedDetail, setSelectedDetail] =
@@ -58,34 +58,14 @@ export function TeacherAssignmentsView({
   const selectedTerm = terms.find((t) => t.id === selectedTermId) ?? null;
 
   useEffect(() => {
-    let cancelled = false;
-    api
-      .listTerms(token)
-      .then((termList) => {
-        if (cancelled) {
-          return;
-        }
-        setTerms(termList);
-        const active = termList.find((t) => t.isActive) ?? termList[0];
-        if (active) {
-          setSelectedTermId(active.id);
-        } else {
-          setLoading(false);
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setErrorMessage(getErrorMessage(error, 'โหลดภาคเรียนไม่สำเร็จ'));
-          setLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [api, token]);
+    if (termsError) {
+      setErrorMessage(termsError);
+    }
+  }, [termsError]);
 
   const loadTermData = useCallback(async () => {
     if (!selectedTermId) {
+      setLoading(false);
       return;
     }
     setLoading(true);
@@ -109,8 +89,10 @@ export function TeacherAssignmentsView({
   }, [api, token, selectedTermId, selectedRoomKey]);
 
   useEffect(() => {
-    void loadTermData();
-  }, [loadTermData]);
+    if (!termsLoading) {
+      void loadTermData();
+    }
+  }, [termsLoading, loadTermData]);
 
   const totalMaxScore = GRADING_PERIOD_ORDER.reduce(
     (sum, k) => sum + (Number(maxScores[k]) || 0),
@@ -171,11 +153,11 @@ export function TeacherAssignmentsView({
       const detail = await api.getTeachingAssignmentDetail(token, assignmentId);
       setSelectedDetail(detail);
     } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'โหลดรายชื่อนักเรียนไม่สำเร็จ'));
+      setErrorMessage(getErrorMessage(error, 'โหลดข้อมูลนักเรียนไม่สำเร็จ'));
     }
   };
 
-  if (terms.length === 0 && !loading) {
+  if (terms.length === 0 && !termsLoading && !loading) {
     return (
       <section className="card">
         <h2>รายวิชาที่สอน</h2>
@@ -323,23 +305,33 @@ export function TeacherAssignmentsView({
                       </label>
                     </div>
                     <div className="grid-form">
-                      {GRADING_PERIOD_ORDER.map((periodKey) => (
-                        <label key={periodKey} className="field">
-                          <span>แก้ไขเต็ม {GRADING_PERIOD_LABELS[periodKey]}</span>
-                          <input
-                            type="number"
-                            min="0"
-                            max="100"
-                            value={editMaxScores[periodKey]}
-                            onChange={(e) =>
-                              setEditMaxScores((prev) => ({
-                                ...prev,
-                                [periodKey]: Number(e.target.value),
-                              }))
-                            }
-                          />
-                        </label>
-                      ))}
+                      {GRADING_PERIOD_ORDER.map((periodKey) => {
+                        const isLocked =
+                          item.visiblePeriods.find(
+                            (p) => p.periodKey === periodKey,
+                          )?.status === 'locked';
+                        return (
+                          <label key={periodKey} className="field">
+                            <span>
+                              แก้ไขเต็ม {GRADING_PERIOD_LABELS[periodKey]}
+                              {isLocked ? ' (ปิดรับแล้ว)' : ''}
+                            </span>
+                            <input
+                              type="number"
+                              min="0"
+                              max="100"
+                              disabled={isLocked}
+                              value={editMaxScores[periodKey]}
+                              onChange={(e) =>
+                                setEditMaxScores((prev) => ({
+                                  ...prev,
+                                  [periodKey]: Number(e.target.value),
+                                }))
+                              }
+                            />
+                          </label>
+                        );
+                      })}
                     </div>
                     <div className="row-actions">
                       <button
@@ -395,7 +387,7 @@ export function TeacherAssignmentsView({
                         className="btn-secondary"
                         onClick={() => void handleViewRoster(item.id)}
                       >
-                        ดูรายชื่อนักเรียน
+                        ดูข้อมูลนักเรียน
                       </button>
                       {selectedTerm?.isActive && (
                         <button
@@ -423,7 +415,7 @@ export function TeacherAssignmentsView({
       {selectedDetail && (
         <section className="card">
           <h3>
-            รายชื่อนักเรียนที่ซิงก์กับทะเบียนกลาง: {selectedDetail.assignment.subjectCode}{' '}
+            ข้อมูลนักเรียนที่ซิงก์กับทะเบียนกลาง: {selectedDetail.assignment.subjectCode}{' '}
             ({selectedDetail.assignment.gradeLevel}/{selectedDetail.assignment.room})
           </h3>
           <table className="data-table">

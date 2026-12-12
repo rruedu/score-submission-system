@@ -178,7 +178,6 @@ export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
   };
 
   const validPreviewRows = previewRows.filter((row) => !row.error);
-  const hasPreviewErrors = previewRows.some((row) => Boolean(row.error));
 
   const handleCommitBulkImport = async () => {
     if (validPreviewRows.length === 0) {
@@ -289,7 +288,7 @@ export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
               <button
                 type="button"
                 className="btn-primary"
-                disabled={validPreviewRows.length === 0 || hasPreviewErrors}
+                disabled={validPreviewRows.length === 0}
                 onClick={() => void handleCommitBulkImport()}
               >
                 ยืนยันนำเข้าบัญชีครู

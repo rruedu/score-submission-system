@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import {
   GRADING_PERIOD_LABELS,
-  type AcademicTerm,
   type ApiClient,
   type GradingPeriodKey,
   type TeachingAssignmentDetail,
   type TeachingAssignmentSummary,
 } from '@shared/index.js';
+import { sumVisibleScores } from '../../utils/scoreSummary.js';
 import { getErrorMessage } from '../errors.js';
+import { useAcademicTerms } from '../useAcademicTerms.js';
 
 interface ScoreReportViewProps {
   api: ApiClient;
@@ -26,8 +27,8 @@ export function ScoreReportView({
   token,
   initialAssignmentId,
 }: ScoreReportViewProps) {
-  const [terms, setTerms] = useState<AcademicTerm[]>([]);
-  const [selectedTermId, setSelectedTermId] = useState('');
+  const { terms, selectedTermId, setSelectedTermId, termsLoading, termsError } =
+    useAcademicTerms(api, token);
   const [assignments, setAssignments] = useState<TeachingAssignmentSummary[]>([]);
   const [selectedAssignmentId, setSelectedAssignmentId] = useState(
     initialAssignmentId ?? '',
@@ -47,34 +48,17 @@ export function ScoreReportView({
   }, [initialAssignmentId]);
 
   useEffect(() => {
-    let cancelled = false;
-    api
-      .listTerms(token)
-      .then((termList) => {
-        if (cancelled) {
-          return;
-        }
-        setTerms(termList);
-        const active = termList.find((t) => t.isActive) ?? termList[0];
-        if (active) {
-          setSelectedTermId(active.id);
-        } else {
-          setLoading(false);
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setErrorMessage(getErrorMessage(error, 'โหลดภาคเรียนไม่สำเร็จ'));
-          setLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [api, token]);
+    if (termsError) {
+      setErrorMessage(termsError);
+    }
+  }, [termsError]);
 
   useEffect(() => {
+    if (termsLoading) {
+      return;
+    }
     if (!selectedTermId) {
+      setLoading(false);
       return;
     }
     let cancelled = false;
@@ -105,7 +89,7 @@ export function ScoreReportView({
     return () => {
       cancelled = true;
     };
-  }, [api, token, selectedTermId, selectedAssignmentId]);
+  }, [api, token, selectedTermId, selectedAssignmentId, termsLoading]);
 
   useEffect(() => {
     if (!selectedAssignmentId) {
@@ -153,6 +137,7 @@ export function ScoreReportView({
   const activeColumns = visiblePeriods.filter((p) =>
     selectedPeriodKeys.includes(p.periodKey),
   );
+  const activeKeys = activeColumns.map((c) => c.periodKey);
   const selectedMaxSum = activeColumns.reduce((sum, p) => sum + p.maxScore, 0);
   const printDateText = new Date().toLocaleDateString('th-TH', {
     year: 'numeric',
@@ -262,7 +247,7 @@ export function ScoreReportView({
         <section className="card print-area">
           <div className="report-header">
             <h3>
-              รายงานผลคะแนนรวมทั้งห้อง: {detail.assignment.subjectCode}{' '}
+              รายงานผลคะแนนทั้งห้อง: {detail.assignment.subjectCode}{' '}
               {detail.assignment.subjectName}
             </h3>
             <p className="subtitle">
@@ -288,15 +273,7 @@ export function ScoreReportView({
             </thead>
             <tbody>
               {detail.students.map((student) => {
-                let total = 0;
-                let hasAny = false;
-                for (const col of activeColumns) {
-                  const val = student.scores[col.periodKey];
-                  if (val !== null && val !== undefined) {
-                    total += val;
-                    hasAny = true;
-                  }
-                }
+                const { total } = sumVisibleScores(student.scores, activeKeys);
                 return (
                   <tr key={student.studentId}>
                     <td>{student.seatNumber}</td>
@@ -307,7 +284,7 @@ export function ScoreReportView({
                         {formatReportScore(student.scores[col.periodKey])}
                       </td>
                     ))}
-                    <td>{hasAny ? Number(total.toFixed(2)) : '-'}</td>
+                    <td>{total ?? '-'}</td>
                   </tr>
                 );
               })}
@@ -317,15 +294,7 @@ export function ScoreReportView({
       ) : (
         <section className="slips-grid print-area">
           {detail.students.map((student) => {
-            let total = 0;
-            let hasAny = false;
-            for (const col of activeColumns) {
-              const val = student.scores[col.periodKey];
-              if (val !== null && val !== undefined) {
-                total += val;
-                hasAny = true;
-              }
-            }
+            const { total } = sumVisibleScores(student.scores, activeKeys);
             return (
               <article key={student.studentId} className="slip-card">
                 <h4>ใบแจ้งผลคะแนนรายบุคคล</h4>
@@ -362,9 +331,7 @@ export function ScoreReportView({
                         <strong>{selectedMaxSum}</strong>
                       </td>
                       <td>
-                        <strong>
-                          {hasAny ? Number(total.toFixed(2)) : '-'}
-                        </strong>
+                        <strong>{total ?? '-'}</strong>
                       </td>
                     </tr>
                   </tbody>

@@ -52,13 +52,27 @@ describe('Admin Central Student Roster UI', () => {
       ['69003', 'เด็กชายปิติ', 'ม.1', '2', '1'],
     ]);
     await user.upload(
-      screen.getByLabelText('นำเข้าไฟล์รายชื่อนักเรียน (.xlsx / .csv)'),
+      screen.getByLabelText('นำเข้าไฟล์ข้อมูลนักเรียน (.xlsx / .csv)'),
       new File([csv], 'students.csv', { type: 'text/csv' }),
     );
 
     await user.click(await screen.findByRole('button', { name: 'ยืนยันนำเข้านักเรียน' }));
     expect(await screen.findByText('เด็กหญิงมานี')).toBeInTheDocument();
     expect(screen.getByText('เด็กชายปิติ')).toBeInTheDocument();
+
+    // Edit an individual student's name
+    await user.click(screen.getAllByRole('button', { name: 'แก้ไข' })[0]!);
+    const editNameInput = screen.getByLabelText('แก้ไขชื่อนักเรียน');
+    await user.clear(editNameInput);
+    await user.type(editNameInput, 'เด็กชายกิตติ แก้ไขแล้ว');
+    await user.click(screen.getByRole('button', { name: 'บันทึก' }));
+    expect(await screen.findByText('เด็กชายกิตติ แก้ไขแล้ว')).toBeInTheDocument();
+
+    // Filter by room 1 while keeping room 2 option available in dropdown
+    const roomSelect = screen.getByLabelText('กรองห้อง');
+    await user.selectOptions(roomSelect, '1');
+    expect(screen.queryByText('เด็กชายปิติ')).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '2' })).toBeInTheDocument();
 
     await user.click(screen.getAllByRole('button', { name: 'ย้ายออก' })[0]!);
     expect(await screen.findByText('ย้ายออกแล้ว')).toBeInTheDocument();

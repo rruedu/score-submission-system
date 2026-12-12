@@ -2,126 +2,39 @@ import {
   ApiError,
   GRADING_PERIOD_LABELS,
   GRADING_PERIOD_ORDER,
-  type AcademicTerm,
   type AccountRole,
   type CreateTeachingAssignmentInput,
   type GradingPeriodKey,
-  type GradingPeriodStatus,
   type MaxScoresByPeriod,
-  type OverrideUnlocksByPeriod,
   type SaveScoreBatchInput,
-  type ScoreValuesByPeriod,
-  type StudentScoreRow,
-  type SubmissionStatus,
   type SubmissionStatusByPeriod,
   type SubmitGradingPeriodInput,
   type TeachingAssignmentDetail,
   type TeachingAssignmentSummary,
   type UpdateTeachingAssignmentInput,
-  type VisiblePeriodInfo,
 } from '@shared/index.js';
+import {
+  buildAssignmentDetail,
+  buildTeacherNameMap,
+  buildVisiblePeriods,
+  getTermRowOrThrow,
+  parseMaxScores,
+  parseOverrideUnlocks,
+  parseScoreCell,
+  parseSubmissionStatuses,
+  parseSubmittedAtMap,
+  resolveEffectivePeriodStatus,
+  toAssignmentSummary,
+} from './assignmentQueryHelpers.js';
 import {
   appendAuditLog,
   requireAuthenticatedRow,
   type ServiceContext,
 } from './context.js';
 import type { SheetRow } from './sheetStore.js';
-import { sortStudents, toStudentRecord } from './studentRosterService.js';
-import { buildTermDto, parsePeriodStatus } from './termPeriodService.js';
+import { parsePeriodStatus } from './termPeriodService.js';
 
-function parseJsonRecord<T>(raw: string | undefined, fallback: T): T {
-  if (!raw) {
-    return fallback;
-  }
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
-
-export function parseMaxScores(row: SheetRow): MaxScoresByPeriod {
-  return {
-    pre_midterm: Number(row.max_pre_midterm ?? 0),
-    midterm: Number(row.max_midterm ?? 0),
-    post_midterm: Number(row.max_post_midterm ?? 0),
-    final: Number(row.max_final ?? 0),
-  };
-}
-
-export function parseOverrideUnlocks(row: SheetRow): OverrideUnlocksByPeriod {
-  return parseJsonRecord<OverrideUnlocksByPeriod>(row.override_unlock_json, {});
-}
-
-export function parseSubmissionStatuses(row: SheetRow): SubmissionStatusByPeriod {
-  const parsed = parseJsonRecord<Partial<SubmissionStatusByPeriod>>(
-    row.submission_status_json,
-    {},
-  );
-  const normalize = (value: unknown): SubmissionStatus =>
-    value === 'draft' || value === 'submitted' ? value : 'not_started';
-  return {
-    pre_midterm: normalize(parsed.pre_midterm),
-    midterm: normalize(parsed.midterm),
-    post_midterm: normalize(parsed.post_midterm),
-    final: normalize(parsed.final),
-  };
-}
-
-export function resolveEffectivePeriodStatus(
-  termIsActive: boolean,
-  globalStatus: GradingPeriodStatus,
-  overrideUnlocked: boolean,
-): GradingPeriodStatus {
-  if (globalStatus === 'hidden') {
-    return 'hidden';
-  }
-  if (!termIsActive) {
-    return 'locked';
-  }
-  if (overrideUnlocked) {
-    return 'open';
-  }
-  return globalStatus;
-}
-
-export function buildVisiblePeriods(
-  termRow: SheetRow,
-  controlRows: readonly SheetRow[],
-  maxScores: MaxScoresByPeriod,
-  overrideUnlocks: OverrideUnlocksByPeriod,
-  submissionStatuses: SubmissionStatusByPeriod,
-): VisiblePeriodInfo[] {
-  const isActive = termRow.is_active === 'true';
-  const controlByKey = new Map<string, GradingPeriodStatus>();
-  for (const row of controlRows) {
-    if (row.term_id === termRow.term_id) {
-      controlByKey.set(row.period_key ?? '', parsePeriodStatus(row.status));
-    }
-  }
-
-  const visible: VisiblePeriodInfo[] = [];
-  for (const periodKey of GRADING_PERIOD_ORDER) {
-    const globalStatus = controlByKey.get(periodKey) ?? 'hidden';
-    const effective = resolveEffectivePeriodStatus(
-      isActive,
-      globalStatus,
-      Boolean(overrideUnlocks[periodKey]),
-    );
-    if (effective === 'hidden') {
-      continue;
-    }
-    visible.push({
-      periodKey,
-      status: effective,
-      maxScore: maxScores[periodKey],
-      submissionStatus: submissionStatuses[periodKey],
-    });
-  }
-  return visible;
-}
-
-export function validateMaxScoresSum(maxScores: MaxScoresByPeriod): void {
+function validateMaxScoresSum(maxScores: MaxScoresByPeriod): void {
   let sum = 0;
   for (const periodKey of GRADING_PERIOD_ORDER) {
     const value = maxScores[periodKey];
@@ -141,59 +54,7 @@ export function validateMaxScoresSum(maxScores: MaxScoresByPeriod): void {
   }
 }
 
-export function parseScoreCell(raw: string | undefined): number | null {
-  if (raw === undefined || raw === null || raw.trim() === '') {
-    return null;
-  }
-  const num = Number(raw);
-  return Number.isFinite(num) ? num : null;
-}
-
-export function toAssignmentSummary(
-  row: SheetRow,
-  termRow: SheetRow,
-  controlRows: readonly SheetRow[],
-  teacherNameById: Map<string, string>,
-  activeStudentCount: number,
-): TeachingAssignmentSummary {
-  const maxScores = parseMaxScores(row);
-  const overrideUnlocks = parseOverrideUnlocks(row);
-  const submissionStatuses = parseSubmissionStatuses(row);
-
-  return {
-    id: row.assignment_id ?? '',
-    termId: row.term_id ?? '',
-    teacherId: row.teacher_id ?? '',
-    teacherName: teacherNameById.get(row.teacher_id ?? '') ?? '',
-    gradeLevel: row.grade_level ?? '',
-    room: row.room ?? '',
-    subjectCode: row.subject_code ?? '',
-    subjectName: row.subject_name ?? '',
-    maxScores,
-    overrideUnlocks,
-    submissionStatuses,
-    visiblePeriods: buildVisiblePeriods(
-      termRow,
-      controlRows,
-      maxScores,
-      overrideUnlocks,
-      submissionStatuses,
-    ),
-    activeStudentCount,
-    createdAt: row.created_at ?? '',
-    updatedAt: row.updated_at ?? '',
-  };
-}
-
 export function createAssignmentScoreService(ctx: ServiceContext) {
-  const getTermRowOrThrow = (termId: string): SheetRow => {
-    const row = ctx.store.getRows('Terms').find((t) => t.term_id === termId);
-    if (!row) {
-      throw new ApiError('NOT_FOUND', 'ไม่พบข้อมูลภาคเรียน');
-    }
-    return row;
-  };
-
   const getAssignmentRowOrThrow = (assignmentId: string): SheetRow => {
     const row = ctx.store
       .getRows('TeachingAssignments')
@@ -202,6 +63,22 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
       throw new ApiError('NOT_FOUND', 'ไม่พบรายวิชาที่สอน');
     }
     return row;
+  };
+
+  const requireOwningTeacherAssignment = (
+    token: string,
+    assignmentId: string,
+    forbiddenMessage: string,
+  ): { accountRow: SheetRow; assignmentRow: SheetRow } => {
+    const accountRow = requireAuthenticatedRow(ctx, token);
+    const assignmentRow = getAssignmentRowOrThrow(assignmentId);
+    if (
+      accountRow.role !== 'teacher' ||
+      assignmentRow.teacher_id !== accountRow.user_id
+    ) {
+      throw new ApiError('FORBIDDEN', forbiddenMessage);
+    }
+    return { accountRow, assignmentRow };
   };
 
   const countActiveStudentsByRoom = (termId: string): Map<string, number> => {
@@ -216,76 +93,6 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
     return counts;
   };
 
-  const getTeacherNameMap = (): Map<string, string> => {
-    const map = new Map<string, string>();
-    for (const u of ctx.store.getRows('Users')) {
-      map.set(u.user_id ?? '', u.full_name ?? '');
-    }
-    return map;
-  };
-
-  const buildDetailInternal = (
-    assignmentRow: SheetRow,
-    viewerRole: AccountRole,
-  ): TeachingAssignmentDetail => {
-    const termRow = getTermRowOrThrow(assignmentRow.term_id ?? '');
-    const controlRows = ctx.store.getRows('PeriodControls');
-    const activeStudents = ctx.store
-      .getRows('Students')
-      .filter(
-        (s) =>
-          s.term_id === assignmentRow.term_id &&
-          s.grade_level === assignmentRow.grade_level &&
-          s.room === assignmentRow.room &&
-          s.status !== 'withdrawn',
-      )
-      .map(toStudentRecord)
-      .sort(sortStudents);
-
-    const summary = toAssignmentSummary(
-      assignmentRow,
-      termRow,
-      controlRows,
-      getTeacherNameMap(),
-      activeStudents.length,
-    );
-    const visibleKeys = new Set<GradingPeriodKey>(
-      summary.visiblePeriods.map((p) => p.periodKey),
-    );
-
-    const scoreByStudentId = new Map<string, SheetRow>();
-    for (const s of ctx.store.getRows('Scores')) {
-      if (s.assignment_id === assignmentRow.assignment_id) {
-        scoreByStudentId.set(s.student_id ?? '', s);
-      }
-    }
-
-    const students: StudentScoreRow[] = activeStudents.map((student) => {
-      const rawScore = scoreByStudentId.get(student.id);
-      const scores: Partial<ScoreValuesByPeriod> = {};
-      for (const key of GRADING_PERIOD_ORDER) {
-        if (viewerRole === 'teacher' && !visibleKeys.has(key)) {
-          continue;
-        }
-        scores[key] = parseScoreCell(rawScore?.[key]);
-      }
-      return {
-        studentId: student.id,
-        studentCode: student.studentCode,
-        fullName: student.fullName,
-        seatNumber: student.seatNumber,
-        scores,
-      };
-    });
-
-    const term: AcademicTerm = buildTermDto(termRow, controlRows, viewerRole);
-    return {
-      assignment: summary,
-      term,
-      students,
-    };
-  };
-
   return {
     listTeachingAssignments(
       token: string,
@@ -293,9 +100,9 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
     ): TeachingAssignmentSummary[] {
       return ctx.store.withLock(() => {
         const accountRow = requireAuthenticatedRow(ctx, token);
-        const termRow = getTermRowOrThrow(termId);
+        const termRow = getTermRowOrThrow(ctx, termId);
         const controlRows = ctx.store.getRows('PeriodControls');
-        const teacherNameById = getTeacherNameMap();
+        const teacherNameById = buildTeacherNameMap(ctx);
         const studentCounts = countActiveStudentsByRoom(termId);
 
         const isTeacher = accountRow.role !== 'admin';
@@ -324,7 +131,10 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
     ): TeachingAssignmentSummary {
       return ctx.store.withLock(() => {
         const accountRow = requireAuthenticatedRow(ctx, input.token);
-        const termRow = getTermRowOrThrow(input.termId);
+        if (accountRow.role !== 'teacher') {
+          throw new ApiError('FORBIDDEN', 'เฉพาะครูเท่านั้นที่สร้างรายวิชาที่สอนได้');
+        }
+        const termRow = getTermRowOrThrow(ctx, input.termId);
         if (termRow.is_active !== 'true') {
           throw new ApiError(
             'VALIDATION_ERROR',
@@ -382,6 +192,7 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
           max_final: String(input.maxScores.final),
           override_unlock_json: '{}',
           submission_status_json: JSON.stringify(initialStatuses),
+          submitted_at_json: '{}',
           created_at: nowIso,
           updated_at: nowIso,
         };
@@ -397,13 +208,14 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
         );
 
         const activeCount =
-          countActiveStudentsByRoom(input.termId).get(`${gradeLevel}::${room}`) ?? 0;
+          countActiveStudentsByRoom(input.termId).get(`${gradeLevel}::${room}`) ??
+          0;
 
         return toAssignmentSummary(
           row,
           termRow,
           ctx.store.getRows('PeriodControls'),
-          getTeacherNameMap(),
+          buildTeacherNameMap(ctx),
           activeCount,
         );
       });
@@ -413,16 +225,13 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
       input: UpdateTeachingAssignmentInput,
     ): TeachingAssignmentSummary {
       return ctx.store.withLock(() => {
-        const accountRow = requireAuthenticatedRow(ctx, input.token);
-        const assignmentRow = getAssignmentRowOrThrow(input.assignmentId);
-        if (
-          accountRow.role !== 'admin' &&
-          assignmentRow.teacher_id !== accountRow.user_id
-        ) {
-          throw new ApiError('FORBIDDEN', 'ไม่มีสิทธิ์แก้ไขรายวิชาที่สอนนี้');
-        }
+        const { accountRow, assignmentRow } = requireOwningTeacherAssignment(
+          input.token,
+          input.assignmentId,
+          'ไม่มีสิทธิ์แก้ไขรายวิชาที่สอนนี้',
+        );
 
-        const termRow = getTermRowOrThrow(assignmentRow.term_id ?? '');
+        const termRow = getTermRowOrThrow(ctx, assignmentRow.term_id ?? '');
         if (termRow.is_active !== 'true') {
           throw new ApiError(
             'VALIDATION_ERROR',
@@ -517,7 +326,7 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
           updatedRow,
           termRow,
           controlRows,
-          getTeacherNameMap(),
+          buildTeacherNameMap(ctx),
           activeCount,
         );
       });
@@ -540,25 +349,19 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
           throw new ApiError('FORBIDDEN', 'ไม่มีสิทธิ์เข้าถึงรายวิชาที่สอนนี้');
         }
 
-        return buildDetailInternal(assignmentRow, viewerRole);
+        return buildAssignmentDetail(ctx, assignmentRow, viewerRole);
       });
     },
 
     saveScoreBatch(input: SaveScoreBatchInput): TeachingAssignmentDetail {
       return ctx.store.withLock(() => {
-        const accountRow = requireAuthenticatedRow(ctx, input.token);
-        const assignmentRow = getAssignmentRowOrThrow(input.assignmentId);
-        const viewerRole: AccountRole =
-          accountRow.role === 'admin' ? 'admin' : 'teacher';
+        const { accountRow, assignmentRow } = requireOwningTeacherAssignment(
+          input.token,
+          input.assignmentId,
+          'ไม่มีสิทธิ์บันทึกคะแนนในรายวิชานี้',
+        );
 
-        if (
-          viewerRole !== 'admin' &&
-          assignmentRow.teacher_id !== accountRow.user_id
-        ) {
-          throw new ApiError('FORBIDDEN', 'ไม่มีสิทธิ์บันทึกคะแนนในรายวิชานี้');
-        }
-
-        const termRow = getTermRowOrThrow(assignmentRow.term_id ?? '');
+        const termRow = getTermRowOrThrow(ctx, assignmentRow.term_id ?? '');
         if (termRow.is_active !== 'true') {
           throw new ApiError(
             'VALIDATION_ERROR',
@@ -575,6 +378,7 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
           maxScores,
           overrideUnlocks,
           parseSubmissionStatuses(assignmentRow),
+          parseSubmittedAtMap(assignmentRow),
         );
         const openPeriods = new Set<GradingPeriodKey>(
           visiblePeriods
@@ -614,7 +418,7 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
           if (!activeStudentIds.has(update.studentId)) {
             throw new ApiError(
               'VALIDATION_ERROR',
-              'ไม่พบนักเรียนในรายชื่อปัจจุบันของห้องนี้',
+              'ไม่พบนักเรียนในห้องเรียนปัจจุบันของรายวิชานี้',
             );
           }
           if (update.value !== null) {
@@ -692,11 +496,13 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
               activeStudentIds.has(s.student_id ?? ''),
           );
         const nextStatuses = parseSubmissionStatuses(assignmentRow);
+        const nextSubmittedAt = parseSubmittedAtMap(assignmentRow);
         for (const periodKey of touchedPeriods) {
           const hasAnyScore = updatedScores.some(
             (row) => parseScoreCell(row[periodKey]) !== null,
           );
           nextStatuses[periodKey] = hasAnyScore ? 'draft' : 'not_started';
+          delete nextSubmittedAt[periodKey];
         }
 
         let updatedAssignmentRow = assignmentRow;
@@ -707,13 +513,14 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
             updatedAssignmentRow = {
               ...row,
               submission_status_json: JSON.stringify(nextStatuses),
+              submitted_at_json: JSON.stringify(nextSubmittedAt),
               updated_at: nowIso,
             };
             return updatedAssignmentRow;
           },
         );
 
-        return buildDetailInternal(updatedAssignmentRow, viewerRole);
+        return buildAssignmentDetail(ctx, updatedAssignmentRow, 'teacher');
       });
     },
 
@@ -721,19 +528,13 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
       input: SubmitGradingPeriodInput,
     ): TeachingAssignmentDetail {
       return ctx.store.withLock(() => {
-        const accountRow = requireAuthenticatedRow(ctx, input.token);
-        const assignmentRow = getAssignmentRowOrThrow(input.assignmentId);
-        const viewerRole: AccountRole =
-          accountRow.role === 'admin' ? 'admin' : 'teacher';
+        const { accountRow, assignmentRow } = requireOwningTeacherAssignment(
+          input.token,
+          input.assignmentId,
+          'ไม่มีสิทธิ์ยืนยันส่งคะแนนในรายวิชานี้',
+        );
 
-        if (
-          viewerRole !== 'admin' &&
-          assignmentRow.teacher_id !== accountRow.user_id
-        ) {
-          throw new ApiError('FORBIDDEN', 'ไม่มีสิทธิ์ยืนยันส่งคะแนนในรายวิชานี้');
-        }
-
-        const termRow = getTermRowOrThrow(assignmentRow.term_id ?? '');
+        const termRow = getTermRowOrThrow(ctx, assignmentRow.term_id ?? '');
         if (termRow.is_active !== 'true') {
           throw new ApiError(
             'VALIDATION_ERROR',
@@ -741,7 +542,7 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
           );
         }
 
-        const detailBefore = buildDetailInternal(assignmentRow, viewerRole);
+        const detailBefore = buildAssignmentDetail(ctx, assignmentRow, 'teacher');
         const periodInfo = detailBefore.assignment.visiblePeriods.find(
           (p) => p.periodKey === input.periodKey,
         );
@@ -755,12 +556,14 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
         if (detailBefore.students.length === 0) {
           throw new ApiError(
             'VALIDATION_ERROR',
-            'ไม่พบรายชื่อนักเรียนสำหรับส่งคะแนน',
+            'ไม่พบนักเรียนสำหรับส่งคะแนน',
           );
         }
 
         const missingCount = detailBefore.students.filter(
-          (s) => s.scores[input.periodKey] === null || s.scores[input.periodKey] === undefined,
+          (s) =>
+            s.scores[input.periodKey] === null ||
+            s.scores[input.periodKey] === undefined,
         ).length;
         if (missingCount > 0) {
           throw new ApiError(
@@ -772,6 +575,8 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
         const nowIso = ctx.clock.now().toISOString();
         const nextStatuses = parseSubmissionStatuses(assignmentRow);
         nextStatuses[input.periodKey] = 'submitted';
+        const nextSubmittedAt = parseSubmittedAtMap(assignmentRow);
+        nextSubmittedAt[input.periodKey] = nowIso;
 
         let updatedAssignmentRow = assignmentRow;
         ctx.store.updateRows(
@@ -781,6 +586,7 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
             updatedAssignmentRow = {
               ...row,
               submission_status_json: JSON.stringify(nextStatuses),
+              submitted_at_json: JSON.stringify(nextSubmittedAt),
               updated_at: nowIso,
             };
             return updatedAssignmentRow;
@@ -796,7 +602,7 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
           nowIso,
         );
 
-        return buildDetailInternal(updatedAssignmentRow, viewerRole);
+        return buildAssignmentDetail(ctx, updatedAssignmentRow, 'teacher');
       });
     },
   };

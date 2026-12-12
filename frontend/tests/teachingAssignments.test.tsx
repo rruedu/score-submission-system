@@ -68,7 +68,7 @@ describe('Teacher Teaching Assignment Setup UI', () => {
     await user.click(screen.getByRole('button', { name: 'บันทึกรายวิชาที่สอน' }));
 
     expect(await screen.findByText(/ว21101/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'ดูรายชื่อนักเรียน' }));
+    await user.click(screen.getByRole('button', { name: 'ดูข้อมูลนักเรียน' }));
     expect(await screen.findByText('เด็กชายกิตติ')).toBeInTheDocument();
   });
 });

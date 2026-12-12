@@ -7,50 +7,34 @@ import {
   type GetConsolidatedExportInput,
   type GradingPeriodKey,
   type PeriodCompletionCount,
-  type ScoreValuesByPeriod,
   type SetPeriodOverrideUnlockInput,
-  type StudentScoreRow,
   type TeachingAssignmentDetail,
   type TeachingAssignmentSummary,
 } from '@shared/index.js';
 import {
+  buildAssignmentDetail,
+  buildTeacherNameMap,
+  getTermRowOrThrow,
   parseOverrideUnlocks,
   parseScoreCell,
   toAssignmentSummary,
-} from './assignmentScoreService.js';
+} from './assignmentQueryHelpers.js';
 import {
   appendAuditLog,
   requireAdminRow,
   type ServiceContext,
 } from './context.js';
 import type { SheetRow } from './sheetStore.js';
-import { sortStudents, toStudentRecord } from './studentRosterService.js';
 import { buildTermDto } from './termPeriodService.js';
 
 export function createAdminDashboardService(ctx: ServiceContext) {
-  const getTermRowOrThrow = (termId: string): SheetRow => {
-    const row = ctx.store.getRows('Terms').find((t) => t.term_id === termId);
-    if (!row) {
-      throw new ApiError('NOT_FOUND', 'ไม่พบข้อมูลภาคเรียน');
-    }
-    return row;
-  };
-
-  const buildTeacherNameMap = (): Map<string, string> => {
-    const map = new Map<string, string>();
-    for (const u of ctx.store.getRows('Users')) {
-      map.set(u.user_id ?? '', u.full_name ?? '');
-    }
-    return map;
-  };
-
   return {
     getAdminDashboard(token: string, termId: string): AdminDashboardData {
       return ctx.store.withLock(() => {
         requireAdminRow(ctx, token);
-        const termRow = getTermRowOrThrow(termId);
+        const termRow = getTermRowOrThrow(ctx, termId);
         const controlRows = ctx.store.getRows('PeriodControls');
-        const teacherNames = buildTeacherNameMap();
+        const teacherNames = buildTeacherNameMap(ctx);
 
         const activeStudentsByRoom = new Map<string, Set<string>>();
         for (const s of ctx.store.getRows('Students')) {
@@ -76,7 +60,8 @@ export function createAdminDashboardService(ctx: ServiceContext) {
           .filter((row) => row.term_id === termId)
           .map((row) => {
             const roomKey = `${row.grade_level ?? ''}::${row.room ?? ''}`;
-            const activeIds = activeStudentsByRoom.get(roomKey) ?? new Set<string>();
+            const activeIds =
+              activeStudentsByRoom.get(roomKey) ?? new Set<string>();
             const assignmentScores = (
               scoresByAssignment.get(row.assignment_id ?? '') ?? []
             ).filter((sc) => activeIds.has(sc.student_id ?? ''));
@@ -130,7 +115,7 @@ export function createAdminDashboardService(ctx: ServiceContext) {
           throw new ApiError('NOT_FOUND', 'ไม่พบรายวิชาที่สอน');
         }
 
-        const termRow = getTermRowOrThrow(targetRow.term_id ?? '');
+        const termRow = getTermRowOrThrow(ctx, targetRow.term_id ?? '');
         if (termRow.is_active !== 'true') {
           throw new ApiError(
             'VALIDATION_ERROR',
@@ -183,7 +168,7 @@ export function createAdminDashboardService(ctx: ServiceContext) {
           updatedRow,
           termRow,
           ctx.store.getRows('PeriodControls'),
-          buildTeacherNameMap(),
+          buildTeacherNameMap(ctx),
           activeCount,
         );
       });
@@ -194,71 +179,22 @@ export function createAdminDashboardService(ctx: ServiceContext) {
     ): ConsolidatedExportData {
       return ctx.store.withLock(() => {
         requireAdminRow(ctx, input.token);
-        const termRow = getTermRowOrThrow(input.termId);
+        const termRow = getTermRowOrThrow(ctx, input.termId);
         const controlRows = ctx.store.getRows('PeriodControls');
         const term = buildTermDto(termRow, controlRows, 'admin');
-        const teacherNames = buildTeacherNameMap();
 
         const gradeLevel = input.gradeLevel.trim();
         const room = input.room.trim();
 
-        const roomStudents = ctx.store
-          .getRows('Students')
-          .filter(
-            (s) =>
-              s.term_id === input.termId &&
-              s.grade_level === gradeLevel &&
-              s.room === room &&
-              s.status !== 'withdrawn',
-          )
-          .map(toStudentRecord)
-          .sort(sortStudents);
-
-        const allScores = ctx.store.getRows('Scores');
-        const matchingAssignments = ctx.store
+        const assignments: TeachingAssignmentDetail[] = ctx.store
           .getRows('TeachingAssignments')
           .filter(
             (a) =>
               a.term_id === input.termId &&
               a.grade_level === gradeLevel &&
               a.room === room,
-          );
-
-        const assignments: TeachingAssignmentDetail[] = matchingAssignments.map(
-          (aRow) => {
-            const scoreByStudent = new Map<string, SheetRow>();
-            for (const sc of allScores) {
-              if (sc.assignment_id === aRow.assignment_id) {
-                scoreByStudent.set(sc.student_id ?? '', sc);
-              }
-            }
-            const students: StudentScoreRow[] = roomStudents.map((st) => {
-              const rawScore = scoreByStudent.get(st.id);
-              const scores: Partial<ScoreValuesByPeriod> = {};
-              for (const key of GRADING_PERIOD_ORDER) {
-                scores[key] = parseScoreCell(rawScore?.[key]);
-              }
-              return {
-                studentId: st.id,
-                studentCode: st.studentCode,
-                fullName: st.fullName,
-                seatNumber: st.seatNumber,
-                scores,
-              };
-            });
-            return {
-              assignment: toAssignmentSummary(
-                aRow,
-                termRow,
-                controlRows,
-                teacherNames,
-                roomStudents.length,
-              ),
-              term,
-              students,
-            };
-          },
-        );
+          )
+          .map((aRow) => buildAssignmentDetail(ctx, aRow, 'admin'));
 
         return {
           term,

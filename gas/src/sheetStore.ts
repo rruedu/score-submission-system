@@ -62,6 +62,7 @@ export const SHEET_HEADERS: Record<SheetName, readonly string[]> = {
     'max_final',
     'override_unlock_json',
     'submission_status_json',
+    'submitted_at_json',
     'created_at',
     'updated_at',
   ],

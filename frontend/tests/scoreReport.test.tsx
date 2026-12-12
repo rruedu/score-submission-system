@@ -96,7 +96,7 @@ describe('Printable Score Reports UI', () => {
 
     await user.click(await screen.findByRole('button', { name: 'พิมพ์รายงานคะแนน' }));
 
-    expect(await screen.findByText(/รายงานผลคะแนนรวมทั้งห้อง/)).toBeInTheDocument();
+    expect(await screen.findByText(/รายงานผลคะแนนทั้งห้อง/)).toBeInTheDocument();
     expect(screen.queryByText(/หลังกลางภาค/)).not.toBeInTheDocument();
 
     const row1 = screen.getByText('เด็กชายกิตติ').closest('tr')!;

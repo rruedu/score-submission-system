@@ -20,6 +20,7 @@ import {
   type StudentRecord,
   type StudentScoreRow,
   type SubmissionStatusByPeriod,
+  type SubmittedAtByPeriod,
   type TeacherAccountSummary,
   type TeachingAssignmentDetail,
   type TeachingAssignmentSummary,
@@ -75,6 +76,7 @@ export function createInMemoryApiClient(
     maxScores: MaxScoresByPeriod;
     overrideUnlocks: OverrideUnlocksByPeriod;
     submissionStatuses: SubmissionStatusByPeriod;
+    submittedAtByPeriod: SubmittedAtByPeriod;
     createdAt: string;
     updatedAt: string;
   }
@@ -108,6 +110,7 @@ export function createInMemoryApiClient(
         status: effective,
         maxScore: assignment.maxScores[periodKey],
         submissionStatus: assignment.submissionStatuses[periodKey],
+        submittedAt: assignment.submittedAtByPeriod[periodKey],
       });
     }
     return visible;
@@ -261,7 +264,7 @@ export function createInMemoryApiClient(
     },
 
     async createTeacher(input) {
-      requireAdmin(tokenOrThrow(input.token));
+      requireAdmin(input.token);
       const username = input.username.trim();
       const fullName = input.fullName.trim();
       if (!username || !fullName) {
@@ -431,6 +434,11 @@ export function createInMemoryApiClient(
         control.status = input.status;
         control.updatedAt = nowIso();
       }
+      for (const a of assignments) {
+        if (a.termId === input.termId) {
+          delete a.overrideUnlocks[input.periodKey];
+        }
+      }
       return structuredClone(target);
     },
 
@@ -572,6 +580,9 @@ export function createInMemoryApiClient(
 
     async createTeachingAssignment(input) {
       const account = requireAccountByToken(input.token);
+      if (account.role !== 'teacher') {
+        throw new ApiError('FORBIDDEN', 'เฉพาะครูเท่านั้นที่สร้างรายวิชาที่สอนได้');
+      }
       const term = terms.find((t) => t.id === input.termId);
       if (!term || !term.isActive) {
         throw new ApiError(
@@ -605,6 +616,7 @@ export function createInMemoryApiClient(
           post_midterm: 'not_started',
           final: 'not_started',
         },
+        submittedAtByPeriod: {},
         createdAt: timestamp,
         updatedAt: timestamp,
       };
@@ -618,7 +630,7 @@ export function createInMemoryApiClient(
       if (!target) {
         throw new ApiError('NOT_FOUND', 'ไม่พบรายวิชาที่สอน');
       }
-      if (account.role !== 'admin' && target.teacherId !== account.id) {
+      if (account.role !== 'teacher' || target.teacherId !== account.id) {
         throw new ApiError('FORBIDDEN', 'ไม่มีสิทธิ์แก้ไขรายวิชาที่สอนนี้');
       }
       const term = terms.find((t) => t.id === target.termId);
@@ -732,7 +744,7 @@ export function createInMemoryApiClient(
       if (!target) {
         throw new ApiError('NOT_FOUND', 'ไม่พบรายวิชาที่สอน');
       }
-      if (account.role !== 'admin' && target.teacherId !== account.id) {
+      if (account.role !== 'teacher' || target.teacherId !== account.id) {
         throw new ApiError('FORBIDDEN', 'ไม่มีสิทธิ์บันทึกคะแนนในรายวิชานี้');
       }
       const term = terms.find((t) => t.id === target.termId);
@@ -764,7 +776,7 @@ export function createInMemoryApiClient(
           );
         }
         if (!activeStudentIds.has(upd.studentId)) {
-          throw new ApiError('VALIDATION_ERROR', 'ไม่พบนักเรียนในรายชื่อปัจจุบัน');
+          throw new ApiError('VALIDATION_ERROR', 'ไม่พบนักเรียนในห้องเรียนปัจจุบัน');
         }
         if (
           upd.value !== null &&
@@ -795,6 +807,7 @@ export function createInMemoryApiClient(
           return v !== null && v !== undefined;
         });
         target.submissionStatuses[periodKey] = hasAny ? 'draft' : 'not_started';
+        delete target.submittedAtByPeriod[periodKey];
       }
       target.updatedAt = nowIso();
       return this.getTeachingAssignmentDetail(input.token, input.assignmentId);
@@ -806,7 +819,7 @@ export function createInMemoryApiClient(
       if (!target) {
         throw new ApiError('NOT_FOUND', 'ไม่พบรายวิชาที่สอน');
       }
-      if (account.role !== 'admin' && target.teacherId !== account.id) {
+      if (account.role !== 'teacher' || target.teacherId !== account.id) {
         throw new ApiError('FORBIDDEN', 'ไม่มีสิทธิ์ยืนยันส่งคะแนนในรายวิชานี้');
       }
       const term = terms.find((t) => t.id === target.termId);
@@ -826,7 +839,7 @@ export function createInMemoryApiClient(
           s.status === 'active',
       );
       if (activeStudents.length === 0) {
-        throw new ApiError('VALIDATION_ERROR', 'ไม่พบรายชื่อนักเรียน');
+        throw new ApiError('VALIDATION_ERROR', 'ไม่พบนักเรียนในห้องเรียนนี้');
       }
       const missing = activeStudents.filter((s) => {
         const v = scoreMap.get(scoreKey(target.id, s.id))?.[input.periodKey];
@@ -839,6 +852,7 @@ export function createInMemoryApiClient(
         );
       }
       target.submissionStatuses[input.periodKey] = 'submitted';
+      target.submittedAtByPeriod[input.periodKey] = nowIso();
       target.updatedAt = nowIso();
       return this.getTeachingAssignmentDetail(input.token, input.assignmentId);
     },
@@ -927,8 +941,4 @@ export function createInMemoryApiClient(
       };
     },
   };
-}
-
-function tokenOrThrow(token: string): string {
-  return token;
 }

@@ -198,9 +198,18 @@ describe('Score Entry batch save, period guards, and submission', () => {
       periodKey: 'pre_midterm',
     });
     expect(submitted.assignment.submissionStatuses.pre_midterm).toBe('submitted');
+    expect(submitted.assignment.submittedAtByPeriod.pre_midterm).toBeTruthy();
     expect(
       store.getRows('AuditLogs').some((r) => r.action_type === 'SUBMIT_PERIOD_SCORES'),
     ).toBe(true);
+
+    expect(() =>
+      backend.saveScoreBatch({
+        token: adminToken,
+        assignmentId,
+        updates: [{ studentId: s1.id, periodKey: 'pre_midterm', value: 10 }],
+      }),
+    ).toThrowError(expect.objectContaining({ code: 'FORBIDDEN' }));
 
     const reEdited = backend.saveScoreBatch({
       token: teacher1Token,
@@ -208,6 +217,7 @@ describe('Score Entry batch save, period guards, and submission', () => {
       updates: [{ studentId: s1.id, periodKey: 'pre_midterm', value: 15.5 }],
     });
     expect(reEdited.assignment.submissionStatuses.pre_midterm).toBe('draft');
+    expect(reEdited.assignment.submittedAtByPeriod.pre_midterm).toBeUndefined();
 
     backend.setGradingPeriodStatus({
       token: adminToken,

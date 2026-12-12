@@ -110,6 +110,7 @@ export type SubmissionStatus = 'not_started' | 'draft' | 'submitted';
 export type MaxScoresByPeriod = Record<GradingPeriodKey, number>;
 export type OverrideUnlocksByPeriod = Partial<Record<GradingPeriodKey, boolean>>;
 export type SubmissionStatusByPeriod = Record<GradingPeriodKey, SubmissionStatus>;
+export type SubmittedAtByPeriod = Partial<Record<GradingPeriodKey, string>>;
 export type ScoreValuesByPeriod = Record<GradingPeriodKey, number | null>;
 
 export interface VisiblePeriodInfo {
@@ -117,6 +118,7 @@ export interface VisiblePeriodInfo {
   status: Exclude<GradingPeriodStatus, 'hidden'>;
   maxScore: number;
   submissionStatus: SubmissionStatus;
+  submittedAt?: string;
 }
 
 export interface TeachingAssignmentSummary {
@@ -131,6 +133,7 @@ export interface TeachingAssignmentSummary {
   maxScores: MaxScoresByPeriod;
   overrideUnlocks: OverrideUnlocksByPeriod;
   submissionStatuses: SubmissionStatusByPeriod;
+  submittedAtByPeriod: SubmittedAtByPeriod;
   visiblePeriods: VisiblePeriodInfo[];
   activeStudentCount: number;
   createdAt: string;
