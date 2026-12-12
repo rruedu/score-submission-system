@@ -4,6 +4,7 @@ import { ChangePasswordForm } from './ChangePasswordForm.js';
 import { StudentRosterView } from './admin/StudentRosterView.js';
 import { TeacherAccountsView } from './admin/TeacherAccountsView.js';
 import { TermsAndPeriodsView } from './admin/TermsAndPeriodsView.js';
+import { ScoreEntryGridView } from './teacher/ScoreEntryGridView.js';
 import { TeacherAssignmentsView } from './teacher/TeacherAssignmentsView.js';
 
 interface DashboardShellProps {
@@ -45,15 +46,31 @@ export function DashboardShell({
   onLogout,
 }: DashboardShellProps) {
   const [activeSection, setActiveSection] = useState<string>('home');
+  const [selectedAssignmentId, setSelectedAssignmentId] = useState<
+    string | undefined
+  >(undefined);
+  const [hasUnsavedGridChanges, setHasUnsavedGridChanges] = useState(false);
   const navItems = account.role === 'admin' ? ADMIN_NAV : TEACHER_NAV;
   const roleLabel = account.role === 'admin' ? 'แอดมิน' : 'ครู';
+
+  const navigateTo = (nextSection: string) => {
+    if (
+      activeSection === 'scores' &&
+      nextSection !== 'scores' &&
+      hasUnsavedGridChanges &&
+      !window.confirm('มีการแก้ไขคะแนนที่ยังไม่บันทึก ต้องการออกจากหน้านี้หรือไม่?')
+    ) {
+      return;
+    }
+    setActiveSection(nextSection);
+  };
 
   const renderContent = () => {
     if (activeSection === 'password') {
       return (
         <ChangePasswordForm
           onSubmit={onChangePassword}
-          onCancel={() => setActiveSection('home')}
+          onCancel={() => navigateTo('home')}
         />
       );
     }
@@ -68,7 +85,30 @@ export function DashboardShell({
       return <StudentRosterView api={api} token={token} />;
     }
     if (account.role === 'teacher' && activeSection === 'assignments') {
-      return <TeacherAssignmentsView api={api} token={token} />;
+      return (
+        <TeacherAssignmentsView
+          api={api}
+          token={token}
+          onOpenScoreGrid={(assignmentId) => {
+            setSelectedAssignmentId(assignmentId);
+            navigateTo('scores');
+          }}
+          onOpenReport={(assignmentId) => {
+            setSelectedAssignmentId(assignmentId);
+            navigateTo('reports');
+          }}
+        />
+      );
+    }
+    if (account.role === 'teacher' && activeSection === 'scores') {
+      return (
+        <ScoreEntryGridView
+          api={api}
+          token={token}
+          initialAssignmentId={selectedAssignmentId}
+          onDirtyChange={setHasUnsavedGridChanges}
+        />
+      );
     }
 
     return (
@@ -94,7 +134,7 @@ export function DashboardShell({
             type="button"
             className="btn-secondary"
             onClick={() =>
-              setActiveSection((prev) => (prev === 'password' ? 'home' : 'password'))
+              navigateTo(activeSection === 'password' ? 'home' : 'password')
             }
           >
             เปลี่ยนรหัสผ่าน
@@ -119,7 +159,7 @@ export function DashboardShell({
                   className={
                     activeSection === item.id ? 'nav-item nav-item-active' : 'nav-item'
                   }
-                  onClick={() => setActiveSection(item.id)}
+                  onClick={() => navigateTo(item.id)}
                 >
                   {item.label}
                 </button>

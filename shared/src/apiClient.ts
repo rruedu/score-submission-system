@@ -116,6 +116,24 @@ export interface UpdateTeachingAssignmentInput {
   maxScores: MaxScoresByPeriod;
 }
 
+export interface ScoreCellUpdate {
+  studentId: string;
+  periodKey: GradingPeriodKey;
+  value: number | null;
+}
+
+export interface SaveScoreBatchInput {
+  token: string;
+  assignmentId: string;
+  updates: readonly ScoreCellUpdate[];
+}
+
+export interface SubmitGradingPeriodInput {
+  token: string;
+  assignmentId: string;
+  periodKey: GradingPeriodKey;
+}
+
 export interface ApiClient {
   login(input: LoginInput): Promise<LoginResult>;
   getSession(token: string): Promise<AuthenticatedAccount>;
@@ -151,5 +169,10 @@ export interface ApiClient {
   getTeachingAssignmentDetail(
     token: string,
     assignmentId: string,
+  ): Promise<TeachingAssignmentDetail>;
+
+  saveScoreBatch(input: SaveScoreBatchInput): Promise<TeachingAssignmentDetail>;
+  submitGradingPeriod(
+    input: SubmitGradingPeriodInput,
   ): Promise<TeachingAssignmentDetail>;
 }

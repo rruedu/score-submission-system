@@ -265,6 +265,30 @@ body {
   flex-wrap: wrap;
 }
 
+.badge-warn {
+  background-color: #fef3c7;
+  color: #92400e;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.score-input {
+  width: 90px;
+}
+
+.score-input-error {
+  border-color: #dc2626 !important;
+  background-color: #fef2f2;
+}
+
+.cell-error {
+  color: #dc2626;
+  font-size: 0.78rem;
+  margin-top: 0.2rem;
+}
+
 @media (max-width: 768px) {
   .workspace {
     grid-template-columns: 1fr;

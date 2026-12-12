@@ -721,6 +721,123 @@ export function createInMemoryApiClient(
         students: studentRows,
       };
     },
+
+    async saveScoreBatch(input) {
+      const account = requireAccountByToken(input.token);
+      const target = assignments.find((a) => a.id === input.assignmentId);
+      if (!target) {
+        throw new ApiError('NOT_FOUND', 'ไม่พบรายวิชาที่สอน');
+      }
+      if (account.role !== 'admin' && target.teacherId !== account.id) {
+        throw new ApiError('FORBIDDEN', 'ไม่มีสิทธิ์บันทึกคะแนนในรายวิชานี้');
+      }
+      const term = terms.find((t) => t.id === target.termId);
+      if (!term || !term.isActive) {
+        throw new ApiError('VALIDATION_ERROR', 'ไม่สามารถแก้ไขคะแนนในภาคเรียนเก่าได้');
+      }
+      const visible = computeVisiblePeriods(term, target);
+      const openKeys = new Set(
+        visible.filter((p) => p.status === 'open').map((p) => p.periodKey),
+      );
+      const activeStudentIds = new Set(
+        students
+          .filter(
+            (s) =>
+              s.termId === target.termId &&
+              s.gradeLevel === target.gradeLevel &&
+              s.room === target.room &&
+              s.status === 'active',
+          )
+          .map((s) => s.id),
+      );
+
+      const touched = new Set<GradingPeriodKey>();
+      for (const upd of input.updates) {
+        if (!openKeys.has(upd.periodKey)) {
+          throw new ApiError(
+            'VALIDATION_ERROR',
+            `ช่วงคะแนน ${GRADING_PERIOD_LABELS[upd.periodKey]} ไม่ได้เปิดให้กรอกคะแนน`,
+          );
+        }
+        if (!activeStudentIds.has(upd.studentId)) {
+          throw new ApiError('VALIDATION_ERROR', 'ไม่พบนักเรียนในรายชื่อปัจจุบัน');
+        }
+        if (
+          upd.value !== null &&
+          (!Number.isFinite(upd.value) ||
+            upd.value < 0 ||
+            upd.value > target.maxScores[upd.periodKey])
+        ) {
+          throw new ApiError(
+            'VALIDATION_ERROR',
+            `คะแนนช่วง ${GRADING_PERIOD_LABELS[upd.periodKey]} เกินขอบเขตที่กำหนด`,
+          );
+        }
+        touched.add(upd.periodKey);
+        const key = scoreKey(target.id, upd.studentId);
+        const existing: ScoreValuesByPeriod = scoreMap.get(key) ?? {
+          pre_midterm: null,
+          midterm: null,
+          post_midterm: null,
+          final: null,
+        };
+        existing[upd.periodKey] = upd.value;
+        scoreMap.set(key, existing);
+      }
+
+      for (const periodKey of touched) {
+        const hasAny = [...activeStudentIds].some((sid) => {
+          const v = scoreMap.get(scoreKey(target.id, sid))?.[periodKey];
+          return v !== null && v !== undefined;
+        });
+        target.submissionStatuses[periodKey] = hasAny ? 'draft' : 'not_started';
+      }
+      target.updatedAt = nowIso();
+      return this.getTeachingAssignmentDetail(input.token, input.assignmentId);
+    },
+
+    async submitGradingPeriod(input) {
+      const account = requireAccountByToken(input.token);
+      const target = assignments.find((a) => a.id === input.assignmentId);
+      if (!target) {
+        throw new ApiError('NOT_FOUND', 'ไม่พบรายวิชาที่สอน');
+      }
+      if (account.role !== 'admin' && target.teacherId !== account.id) {
+        throw new ApiError('FORBIDDEN', 'ไม่มีสิทธิ์ยืนยันส่งคะแนนในรายวิชานี้');
+      }
+      const term = terms.find((t) => t.id === target.termId);
+      if (!term || !term.isActive) {
+        throw new ApiError('VALIDATION_ERROR', 'ไม่สามารถยืนยันส่งคะแนนในภาคเรียนเก่าได้');
+      }
+      const visible = computeVisiblePeriods(term, target);
+      const period = visible.find((p) => p.periodKey === input.periodKey);
+      if (!period || period.status !== 'open') {
+        throw new ApiError('VALIDATION_ERROR', 'ช่วงคะแนนนี้ไม่ได้เปิดให้ส่งคะแนน');
+      }
+      const activeStudents = students.filter(
+        (s) =>
+          s.termId === target.termId &&
+          s.gradeLevel === target.gradeLevel &&
+          s.room === target.room &&
+          s.status === 'active',
+      );
+      if (activeStudents.length === 0) {
+        throw new ApiError('VALIDATION_ERROR', 'ไม่พบรายชื่อนักเรียน');
+      }
+      const missing = activeStudents.filter((s) => {
+        const v = scoreMap.get(scoreKey(target.id, s.id))?.[input.periodKey];
+        return v === null || v === undefined;
+      });
+      if (missing.length > 0) {
+        throw new ApiError(
+          'VALIDATION_ERROR',
+          `ยังกรอกคะแนนไม่ครบทุกคน (เหลือ ${missing.length} คน)`,
+        );
+      }
+      target.submissionStatuses[input.periodKey] = 'submitted';
+      target.updatedAt = nowIso();
+      return this.getTeachingAssignmentDetail(input.token, input.assignmentId);
+    },
   };
 }
 

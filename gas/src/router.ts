@@ -4,6 +4,7 @@ import {
   type GradingPeriodKey,
   type GradingPeriodStatus,
   type MaxScoresByPeriod,
+  type ScoreCellUpdate,
   type StudentStatus,
 } from '@shared/index.js';
 import type { Backend } from './backend.js';
@@ -228,6 +229,27 @@ export function handleAction(
             requireString(payload, 'token'),
             requireString(payload, 'assignmentId'),
           ),
+        };
+      case 'saveScoreBatch':
+        if (!Array.isArray(payload.updates)) {
+          throw new ApiError('VALIDATION_ERROR', 'Missing or invalid field: updates');
+        }
+        return {
+          ok: true,
+          data: backend.saveScoreBatch({
+            token: requireString(payload, 'token'),
+            assignmentId: requireString(payload, 'assignmentId'),
+            updates: payload.updates as ScoreCellUpdate[],
+          }),
+        };
+      case 'submitGradingPeriod':
+        return {
+          ok: true,
+          data: backend.submitGradingPeriod({
+            token: requireString(payload, 'token'),
+            assignmentId: requireString(payload, 'assignmentId'),
+            periodKey: requireString(payload, 'periodKey') as GradingPeriodKey,
+          }),
         };
 
       default:

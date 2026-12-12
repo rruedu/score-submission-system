@@ -9,10 +9,12 @@ import {
   type GradingPeriodStatus,
   type MaxScoresByPeriod,
   type OverrideUnlocksByPeriod,
+  type SaveScoreBatchInput,
   type ScoreValuesByPeriod,
   type StudentScoreRow,
   type SubmissionStatus,
   type SubmissionStatusByPeriod,
+  type SubmitGradingPeriodInput,
   type TeachingAssignmentDetail,
   type TeachingAssignmentSummary,
   type UpdateTeachingAssignmentInput,
@@ -220,6 +222,68 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
       map.set(u.user_id ?? '', u.full_name ?? '');
     }
     return map;
+  };
+
+  const buildDetailInternal = (
+    assignmentRow: SheetRow,
+    viewerRole: AccountRole,
+  ): TeachingAssignmentDetail => {
+    const termRow = getTermRowOrThrow(assignmentRow.term_id ?? '');
+    const controlRows = ctx.store.getRows('PeriodControls');
+    const activeStudents = ctx.store
+      .getRows('Students')
+      .filter(
+        (s) =>
+          s.term_id === assignmentRow.term_id &&
+          s.grade_level === assignmentRow.grade_level &&
+          s.room === assignmentRow.room &&
+          s.status !== 'withdrawn',
+      )
+      .map(toStudentRecord)
+      .sort(sortStudents);
+
+    const summary = toAssignmentSummary(
+      assignmentRow,
+      termRow,
+      controlRows,
+      getTeacherNameMap(),
+      activeStudents.length,
+    );
+    const visibleKeys = new Set<GradingPeriodKey>(
+      summary.visiblePeriods.map((p) => p.periodKey),
+    );
+
+    const scoreByStudentId = new Map<string, SheetRow>();
+    for (const s of ctx.store.getRows('Scores')) {
+      if (s.assignment_id === assignmentRow.assignment_id) {
+        scoreByStudentId.set(s.student_id ?? '', s);
+      }
+    }
+
+    const students: StudentScoreRow[] = activeStudents.map((student) => {
+      const rawScore = scoreByStudentId.get(student.id);
+      const scores: Partial<ScoreValuesByPeriod> = {};
+      for (const key of GRADING_PERIOD_ORDER) {
+        if (viewerRole === 'teacher' && !visibleKeys.has(key)) {
+          continue;
+        }
+        scores[key] = parseScoreCell(rawScore?.[key]);
+      }
+      return {
+        studentId: student.id,
+        studentCode: student.studentCode,
+        fullName: student.fullName,
+        seatNumber: student.seatNumber,
+        scores,
+      };
+    });
+
+    const term: AcademicTerm = buildTermDto(termRow, controlRows, viewerRole);
+    return {
+      assignment: summary,
+      term,
+      students,
+    };
   };
 
   return {
@@ -476,62 +540,263 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
           throw new ApiError('FORBIDDEN', 'ไม่มีสิทธิ์เข้าถึงรายวิชาที่สอนนี้');
         }
 
-        const termRow = getTermRowOrThrow(assignmentRow.term_id ?? '');
-        const controlRows = ctx.store.getRows('PeriodControls');
-        const activeStudents = ctx.store
-          .getRows('Students')
-          .filter(
-            (s) =>
-              s.term_id === assignmentRow.term_id &&
-              s.grade_level === assignmentRow.grade_level &&
-              s.room === assignmentRow.room &&
-              s.status !== 'withdrawn',
-          )
-          .map(toStudentRecord)
-          .sort(sortStudents);
+        return buildDetailInternal(assignmentRow, viewerRole);
+      });
+    },
 
-        const summary = toAssignmentSummary(
-          assignmentRow,
-          termRow,
-          controlRows,
-          getTeacherNameMap(),
-          activeStudents.length,
-        );
-        const visibleKeys = new Set<GradingPeriodKey>(
-          summary.visiblePeriods.map((p) => p.periodKey),
-        );
+    saveScoreBatch(input: SaveScoreBatchInput): TeachingAssignmentDetail {
+      return ctx.store.withLock(() => {
+        const accountRow = requireAuthenticatedRow(ctx, input.token);
+        const assignmentRow = getAssignmentRowOrThrow(input.assignmentId);
+        const viewerRole: AccountRole =
+          accountRow.role === 'admin' ? 'admin' : 'teacher';
 
-        const scoreByStudentId = new Map<string, SheetRow>();
-        for (const s of ctx.store.getRows('Scores')) {
-          if (s.assignment_id === assignmentId) {
-            scoreByStudentId.set(s.student_id ?? '', s);
-          }
+        if (
+          viewerRole !== 'admin' &&
+          assignmentRow.teacher_id !== accountRow.user_id
+        ) {
+          throw new ApiError('FORBIDDEN', 'ไม่มีสิทธิ์บันทึกคะแนนในรายวิชานี้');
         }
 
-        const students: StudentScoreRow[] = activeStudents.map((student) => {
-          const rawScore = scoreByStudentId.get(student.id);
-          const scores: Partial<ScoreValuesByPeriod> = {};
-          for (const key of GRADING_PERIOD_ORDER) {
-            if (viewerRole === 'teacher' && !visibleKeys.has(key)) {
+        const termRow = getTermRowOrThrow(assignmentRow.term_id ?? '');
+        if (termRow.is_active !== 'true') {
+          throw new ApiError(
+            'VALIDATION_ERROR',
+            'ไม่สามารถแก้ไขคะแนนในภาคเรียนเก่าได้',
+          );
+        }
+
+        const maxScores = parseMaxScores(assignmentRow);
+        const overrideUnlocks = parseOverrideUnlocks(assignmentRow);
+        const controlRows = ctx.store.getRows('PeriodControls');
+        const visiblePeriods = buildVisiblePeriods(
+          termRow,
+          controlRows,
+          maxScores,
+          overrideUnlocks,
+          parseSubmissionStatuses(assignmentRow),
+        );
+        const openPeriods = new Set<GradingPeriodKey>(
+          visiblePeriods
+            .filter((p) => p.status === 'open')
+            .map((p) => p.periodKey),
+        );
+
+        const activeStudentIds = new Set(
+          ctx.store
+            .getRows('Students')
+            .filter(
+              (s) =>
+                s.term_id === assignmentRow.term_id &&
+                s.grade_level === assignmentRow.grade_level &&
+                s.room === assignmentRow.room &&
+                s.status !== 'withdrawn',
+            )
+            .map((s) => s.student_id ?? ''),
+        );
+
+        const touchedPeriods = new Set<GradingPeriodKey>();
+        const updatesByStudent = new Map<
+          string,
+          Partial<Record<GradingPeriodKey, string>>
+        >();
+
+        for (const update of input.updates) {
+          if (!GRADING_PERIOD_ORDER.includes(update.periodKey)) {
+            throw new ApiError('VALIDATION_ERROR', 'ช่วงคะแนนไม่ถูกต้อง');
+          }
+          if (!openPeriods.has(update.periodKey)) {
+            throw new ApiError(
+              'VALIDATION_ERROR',
+              `ช่วงคะแนน ${GRADING_PERIOD_LABELS[update.periodKey]} ไม่ได้เปิดให้กรอกคะแนน`,
+            );
+          }
+          if (!activeStudentIds.has(update.studentId)) {
+            throw new ApiError(
+              'VALIDATION_ERROR',
+              'ไม่พบนักเรียนในรายชื่อปัจจุบันของห้องนี้',
+            );
+          }
+          if (update.value !== null) {
+            const max = maxScores[update.periodKey];
+            if (
+              typeof update.value !== 'number' ||
+              !Number.isFinite(update.value) ||
+              update.value < 0 ||
+              update.value > max
+            ) {
+              throw new ApiError(
+                'VALIDATION_ERROR',
+                `คะแนนช่วง ${GRADING_PERIOD_LABELS[update.periodKey]} ต้องอยู่ระหว่าง 0 ถึง ${max}`,
+              );
+            }
+          }
+
+          touchedPeriods.add(update.periodKey);
+          const studentUpdates = updatesByStudent.get(update.studentId) ?? {};
+          studentUpdates[update.periodKey] =
+            update.value === null ? '' : String(update.value);
+          updatesByStudent.set(update.studentId, studentUpdates);
+        }
+
+        const nowIso = ctx.clock.now().toISOString();
+        const existingScoreRows = ctx.store
+          .getRows('Scores')
+          .filter((s) => s.assignment_id === input.assignmentId);
+        const existingStudentIds = new Set(
+          existingScoreRows.map((s) => s.student_id ?? ''),
+        );
+
+        if (updatesByStudent.size > 0) {
+          ctx.store.updateRows(
+            'Scores',
+            (row) =>
+              row.assignment_id === input.assignmentId &&
+              updatesByStudent.has(row.student_id ?? ''),
+            (row) => {
+              const patch = updatesByStudent.get(row.student_id ?? '') ?? {};
+              return {
+                ...row,
+                ...patch,
+                updated_at: nowIso,
+                updated_by: accountRow.user_id ?? '',
+              };
+            },
+          );
+
+          const rowsToInsert: SheetRow[] = [];
+          for (const [studentId, patch] of updatesByStudent.entries()) {
+            if (existingStudentIds.has(studentId)) {
               continue;
             }
-            scores[key] = parseScoreCell(rawScore?.[key]);
+            rowsToInsert.push({
+              score_id: ctx.crypto.randomId(),
+              assignment_id: input.assignmentId,
+              student_id: studentId,
+              pre_midterm: patch.pre_midterm ?? '',
+              midterm: patch.midterm ?? '',
+              post_midterm: patch.post_midterm ?? '',
+              final: patch.final ?? '',
+              updated_at: nowIso,
+              updated_by: accountRow.user_id ?? '',
+            });
           }
-          return {
-            studentId: student.id,
-            studentCode: student.studentCode,
-            fullName: student.fullName,
-            seatNumber: student.seatNumber,
-            scores,
-          };
-        });
+          ctx.store.appendRows('Scores', rowsToInsert);
+        }
 
-        const term: AcademicTerm = buildTermDto(termRow, controlRows, viewerRole);
-        return {
-          assignment: summary,
-          term,
-          students,
-        };
+        const updatedScores = ctx.store
+          .getRows('Scores')
+          .filter(
+            (s) =>
+              s.assignment_id === input.assignmentId &&
+              activeStudentIds.has(s.student_id ?? ''),
+          );
+        const nextStatuses = parseSubmissionStatuses(assignmentRow);
+        for (const periodKey of touchedPeriods) {
+          const hasAnyScore = updatedScores.some(
+            (row) => parseScoreCell(row[periodKey]) !== null,
+          );
+          nextStatuses[periodKey] = hasAnyScore ? 'draft' : 'not_started';
+        }
+
+        let updatedAssignmentRow = assignmentRow;
+        ctx.store.updateRows(
+          'TeachingAssignments',
+          (row) => row.assignment_id === input.assignmentId,
+          (row) => {
+            updatedAssignmentRow = {
+              ...row,
+              submission_status_json: JSON.stringify(nextStatuses),
+              updated_at: nowIso,
+            };
+            return updatedAssignmentRow;
+          },
+        );
+
+        return buildDetailInternal(updatedAssignmentRow, viewerRole);
+      });
+    },
+
+    submitGradingPeriod(
+      input: SubmitGradingPeriodInput,
+    ): TeachingAssignmentDetail {
+      return ctx.store.withLock(() => {
+        const accountRow = requireAuthenticatedRow(ctx, input.token);
+        const assignmentRow = getAssignmentRowOrThrow(input.assignmentId);
+        const viewerRole: AccountRole =
+          accountRow.role === 'admin' ? 'admin' : 'teacher';
+
+        if (
+          viewerRole !== 'admin' &&
+          assignmentRow.teacher_id !== accountRow.user_id
+        ) {
+          throw new ApiError('FORBIDDEN', 'ไม่มีสิทธิ์ยืนยันส่งคะแนนในรายวิชานี้');
+        }
+
+        const termRow = getTermRowOrThrow(assignmentRow.term_id ?? '');
+        if (termRow.is_active !== 'true') {
+          throw new ApiError(
+            'VALIDATION_ERROR',
+            'ไม่สามารถยืนยันส่งคะแนนในภาคเรียนเก่าได้',
+          );
+        }
+
+        const detailBefore = buildDetailInternal(assignmentRow, viewerRole);
+        const periodInfo = detailBefore.assignment.visiblePeriods.find(
+          (p) => p.periodKey === input.periodKey,
+        );
+        if (!periodInfo || periodInfo.status !== 'open') {
+          throw new ApiError(
+            'VALIDATION_ERROR',
+            `ช่วงคะแนน ${GRADING_PERIOD_LABELS[input.periodKey]} ไม่ได้เปิดให้ส่งคะแนน`,
+          );
+        }
+
+        if (detailBefore.students.length === 0) {
+          throw new ApiError(
+            'VALIDATION_ERROR',
+            'ไม่พบรายชื่อนักเรียนสำหรับส่งคะแนน',
+          );
+        }
+
+        const missingCount = detailBefore.students.filter(
+          (s) => s.scores[input.periodKey] === null || s.scores[input.periodKey] === undefined,
+        ).length;
+        if (missingCount > 0) {
+          throw new ApiError(
+            'VALIDATION_ERROR',
+            `ยังกรอกคะแนนไม่ครบทุกคน (เหลือ ${missingCount} คน) จึงยังไม่สามารถยืนยันส่งได้`,
+          );
+        }
+
+        const nowIso = ctx.clock.now().toISOString();
+        const nextStatuses = parseSubmissionStatuses(assignmentRow);
+        nextStatuses[input.periodKey] = 'submitted';
+
+        let updatedAssignmentRow = assignmentRow;
+        ctx.store.updateRows(
+          'TeachingAssignments',
+          (row) => row.assignment_id === input.assignmentId,
+          (row) => {
+            updatedAssignmentRow = {
+              ...row,
+              submission_status_json: JSON.stringify(nextStatuses),
+              updated_at: nowIso,
+            };
+            return updatedAssignmentRow;
+          },
+        );
+
+        appendAuditLog(
+          ctx,
+          accountRow.user_id ?? '',
+          'SUBMIT_PERIOD_SCORES',
+          input.assignmentId,
+          { periodKey: input.periodKey },
+          nowIso,
+        );
+
+        return buildDetailInternal(updatedAssignmentRow, viewerRole);
       });
     },
   };

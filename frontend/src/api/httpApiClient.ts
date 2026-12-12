@@ -121,5 +121,13 @@ export function createHttpApiClient(
         assignmentId,
       });
     },
+    saveScoreBatch(input) {
+      return invoke<TeachingAssignmentDetail>('saveScoreBatch', { ...input });
+    },
+    submitGradingPeriod(input) {
+      return invoke<TeachingAssignmentDetail>('submitGradingPeriod', {
+        ...input,
+      });
+    },
   };
 }
