@@ -1,10 +1,12 @@
 import {
   ApiError,
   type AcademicTerm,
+  type AdminDashboardData,
   type ApiClient,
   type ApiResponse,
   type AuthenticatedAccount,
   type BulkImportResult,
+  type ConsolidatedExportData,
   type LoginResult,
   type RoomOption,
   type StudentRecord,
@@ -126,6 +128,20 @@ export function createHttpApiClient(
     },
     submitGradingPeriod(input) {
       return invoke<TeachingAssignmentDetail>('submitGradingPeriod', {
+        ...input,
+      });
+    },
+
+    getAdminDashboard(token, termId) {
+      return invoke<AdminDashboardData>('getAdminDashboard', { token, termId });
+    },
+    setPeriodOverrideUnlock(input) {
+      return invoke<TeachingAssignmentSummary>('setPeriodOverrideUnlock', {
+        ...input,
+      });
+    },
+    getConsolidatedExportData(input) {
+      return invoke<ConsolidatedExportData>('getConsolidatedExportData', {
         ...input,
       });
     },

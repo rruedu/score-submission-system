@@ -151,6 +151,28 @@ export interface TeachingAssignmentDetail {
   students: StudentScoreRow[];
 }
 
+export interface PeriodCompletionCount {
+  enteredCount: number;
+  totalActiveCount: number;
+}
+
+export interface AdminAssignmentRow {
+  assignment: TeachingAssignmentSummary;
+  completionByPeriod: Record<GradingPeriodKey, PeriodCompletionCount>;
+}
+
+export interface AdminDashboardData {
+  term: AcademicTerm;
+  items: AdminAssignmentRow[];
+}
+
+export interface ConsolidatedExportData {
+  term: AcademicTerm;
+  gradeLevel: string;
+  room: string;
+  assignments: TeachingAssignmentDetail[];
+}
+
 export type ApiErrorCode =
   | 'UNAUTHORIZED'
   | 'FORBIDDEN'

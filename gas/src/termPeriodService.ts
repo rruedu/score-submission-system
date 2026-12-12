@@ -240,6 +240,33 @@ export function createTermPeriodService(ctx: ServiceContext) {
           nowIso,
         );
 
+        ctx.store.updateRows(
+          'TeachingAssignments',
+          (row) => row.term_id === input.termId,
+          (row) => {
+            if (!row.override_unlock_json) {
+              return row;
+            }
+            try {
+              const overrides = JSON.parse(row.override_unlock_json) as Record<
+                string,
+                boolean
+              >;
+              if (!overrides[input.periodKey]) {
+                return row;
+              }
+              delete overrides[input.periodKey];
+              return {
+                ...row,
+                override_unlock_json: JSON.stringify(overrides),
+                updated_at: nowIso,
+              };
+            } catch {
+              return row;
+            }
+          },
+        );
+
         return buildTermDto(
           termRow,
           ctx.store.getRows('PeriodControls'),

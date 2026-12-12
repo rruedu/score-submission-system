@@ -5,12 +5,16 @@ import {
   GRADING_PERIOD_ORDER,
   type AcademicTerm,
   type AccountRole,
+  type AdminAssignmentRow,
+  type AdminDashboardData,
   type ApiClient,
   type AuthenticatedAccount,
+  type ConsolidatedExportData,
   type GradingPeriodKey,
   type GradingPeriodStatus,
   type MaxScoresByPeriod,
   type OverrideUnlocksByPeriod,
+  type PeriodCompletionCount,
   type RoomOption,
   type ScoreValuesByPeriod,
   type StudentRecord,
@@ -837,6 +841,90 @@ export function createInMemoryApiClient(
       target.submissionStatuses[input.periodKey] = 'submitted';
       target.updatedAt = nowIso();
       return this.getTeachingAssignmentDetail(input.token, input.assignmentId);
+    },
+
+    async getAdminDashboard(token, termId): Promise<AdminDashboardData> {
+      requireAdmin(token);
+      const term = terms.find((t) => t.id === termId);
+      if (!term) {
+        throw new ApiError('NOT_FOUND', 'ไม่พบข้อมูลภาคเรียน');
+      }
+      const items: AdminAssignmentRow[] = assignments
+        .filter((a) => a.termId === termId)
+        .map((a) => {
+          const activeStudents = students.filter(
+            (s) =>
+              s.termId === termId &&
+              s.gradeLevel === a.gradeLevel &&
+              s.room === a.room &&
+              s.status === 'active',
+          );
+          const completionByPeriod = {} as Record<
+            GradingPeriodKey,
+            PeriodCompletionCount
+          >;
+          for (const pk of GRADING_PERIOD_ORDER) {
+            const enteredCount = activeStudents.filter((s) => {
+              const v = scoreMap.get(scoreKey(a.id, s.id))?.[pk];
+              return v !== null && v !== undefined;
+            }).length;
+            completionByPeriod[pk] = {
+              enteredCount,
+              totalActiveCount: activeStudents.length,
+            };
+          }
+          return {
+            assignment: toAssignmentSummary(a),
+            completionByPeriod,
+          };
+        });
+
+      return {
+        term: structuredClone(term),
+        items,
+      };
+    },
+
+    async setPeriodOverrideUnlock(input) {
+      requireAdmin(input.token);
+      const target = assignments.find((a) => a.id === input.assignmentId);
+      if (!target) {
+        throw new ApiError('NOT_FOUND', 'ไม่พบรายวิชาที่สอน');
+      }
+      const term = terms.find((t) => t.id === target.termId);
+      if (!term || !term.isActive) {
+        throw new ApiError('VALIDATION_ERROR', 'ไม่สามารถปลดล็อกในภาคเรียนเก่าได้');
+      }
+      if (input.unlocked) {
+        target.overrideUnlocks[input.periodKey] = true;
+      } else {
+        delete target.overrideUnlocks[input.periodKey];
+      }
+      target.updatedAt = nowIso();
+      return toAssignmentSummary(target);
+    },
+
+    async getConsolidatedExportData(input): Promise<ConsolidatedExportData> {
+      requireAdmin(input.token);
+      const term = terms.find((t) => t.id === input.termId);
+      if (!term) {
+        throw new ApiError('NOT_FOUND', 'ไม่พบข้อมูลภาคเรียน');
+      }
+      const matching = assignments.filter(
+        (a) =>
+          a.termId === input.termId &&
+          a.gradeLevel === input.gradeLevel.trim() &&
+          a.room === input.room.trim(),
+      );
+      const details = await Promise.all(
+        matching.map((a) => this.getTeachingAssignmentDetail(input.token, a.id)),
+      );
+      return {
+        term: structuredClone(term),
+        gradeLevel: input.gradeLevel.trim(),
+        room: input.room.trim(),
+        assignments: details,
+      };
     },
   };
 }

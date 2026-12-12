@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ApiClient, AuthenticatedAccount } from '@shared/index.js';
 import { ChangePasswordForm } from './ChangePasswordForm.js';
+import { AdminDashboardView } from './admin/AdminDashboardView.js';
 import { StudentRosterView } from './admin/StudentRosterView.js';
 import { TeacherAccountsView } from './admin/TeacherAccountsView.js';
 import { TermsAndPeriodsView } from './admin/TermsAndPeriodsView.js';
@@ -84,6 +85,9 @@ export function DashboardShell({
     }
     if (account.role === 'admin' && activeSection === 'students') {
       return <StudentRosterView api={api} token={token} />;
+    }
+    if (account.role === 'admin' && activeSection === 'dashboard') {
+      return <AdminDashboardView api={api} token={token} />;
     }
     if (account.role === 'teacher' && activeSection === 'assignments') {
       return (

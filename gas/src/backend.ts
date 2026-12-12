@@ -1,3 +1,4 @@
+import { createAdminDashboardService } from './adminDashboardService.js';
 import { createAssignmentScoreService } from './assignmentScoreService.js';
 import { createAuthService } from './authService.js';
 import type { ServiceContext } from './context.js';
@@ -21,6 +22,7 @@ export function createBackend(
     ...createTermPeriodService(ctx),
     ...createStudentRosterService(ctx),
     ...createAssignmentScoreService(ctx),
+    ...createAdminDashboardService(ctx),
   };
 }
 

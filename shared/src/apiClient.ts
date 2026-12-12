@@ -1,10 +1,12 @@
 import type {
   AcademicTerm,
   AccountStatus,
+  AdminDashboardData,
   AuthenticatedAccount,
   BulkImportResult,
   BulkStudentRowInput,
   BulkTeacherRowInput,
+  ConsolidatedExportData,
   GradingPeriodKey,
   GradingPeriodStatus,
   LoginResult,
@@ -134,6 +136,20 @@ export interface SubmitGradingPeriodInput {
   periodKey: GradingPeriodKey;
 }
 
+export interface SetPeriodOverrideUnlockInput {
+  token: string;
+  assignmentId: string;
+  periodKey: GradingPeriodKey;
+  unlocked: boolean;
+}
+
+export interface GetConsolidatedExportInput {
+  token: string;
+  termId: string;
+  gradeLevel: string;
+  room: string;
+}
+
 export interface ApiClient {
   login(input: LoginInput): Promise<LoginResult>;
   getSession(token: string): Promise<AuthenticatedAccount>;
@@ -175,4 +191,12 @@ export interface ApiClient {
   submitGradingPeriod(
     input: SubmitGradingPeriodInput,
   ): Promise<TeachingAssignmentDetail>;
+
+  getAdminDashboard(token: string, termId: string): Promise<AdminDashboardData>;
+  setPeriodOverrideUnlock(
+    input: SetPeriodOverrideUnlockInput,
+  ): Promise<TeachingAssignmentSummary>;
+  getConsolidatedExportData(
+    input: GetConsolidatedExportInput,
+  ): Promise<ConsolidatedExportData>;
 }

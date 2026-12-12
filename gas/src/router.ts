@@ -252,6 +252,35 @@ export function handleAction(
           }),
         };
 
+      case 'getAdminDashboard':
+        return {
+          ok: true,
+          data: backend.getAdminDashboard(
+            requireString(payload, 'token'),
+            requireString(payload, 'termId'),
+          ),
+        };
+      case 'setPeriodOverrideUnlock':
+        return {
+          ok: true,
+          data: backend.setPeriodOverrideUnlock({
+            token: requireString(payload, 'token'),
+            assignmentId: requireString(payload, 'assignmentId'),
+            periodKey: requireString(payload, 'periodKey') as GradingPeriodKey,
+            unlocked: Boolean(payload.unlocked),
+          }),
+        };
+      case 'getConsolidatedExportData':
+        return {
+          ok: true,
+          data: backend.getConsolidatedExportData({
+            token: requireString(payload, 'token'),
+            termId: requireString(payload, 'termId'),
+            gradeLevel: requireString(payload, 'gradeLevel'),
+            room: requireString(payload, 'room'),
+          }),
+        };
+
       default:
         throw new ApiError('NOT_FOUND', `Unknown action: ${envelope.action}`);
     }
