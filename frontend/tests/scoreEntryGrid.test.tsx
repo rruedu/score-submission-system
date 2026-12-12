@@ -120,6 +120,7 @@ describe('Spreadsheet-Style Score Entry Grid UI', () => {
     await user.click(
       screen.getByRole('button', { name: 'ยืนยันส่งคะแนน ก่อนกลางภาค' }),
     );
+    await user.click(await screen.findByRole('button', { name: 'ยืนยันส่งคะแนน' }));
     expect(await screen.findByText(/ส่งแล้ว/)).toBeInTheDocument();
   });
 });

@@ -3,6 +3,7 @@ import { createAssignmentScoreService } from './assignmentScoreService.js';
 import { createAuthService } from './authService.js';
 import type { ServiceContext } from './context.js';
 import type { Clock, CryptoProvider } from './ports.js';
+import { createSchoolProfileService } from './schoolProfileService.js';
 import type { SheetStore } from './sheetStore.js';
 import { createStudentRosterService } from './studentRosterService.js';
 import { createTeacherAccountService } from './teacherAccountService.js';
@@ -23,6 +24,7 @@ export function createBackend(
     ...createStudentRosterService(ctx),
     ...createAssignmentScoreService(ctx),
     ...createAdminDashboardService(ctx),
+    ...createSchoolProfileService(ctx),
   };
 }
 

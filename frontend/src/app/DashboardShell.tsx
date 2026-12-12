@@ -1,7 +1,13 @@
 import { useState } from 'react';
-import type { ApiClient, AuthenticatedAccount } from '@shared/index.js';
+import type {
+  ApiClient,
+  AuthenticatedAccount,
+  SchoolProfile,
+} from '@shared/index.js';
+import { confirmDialog } from '../utils/popup.js';
 import { ChangePasswordForm } from './ChangePasswordForm.js';
 import { AdminDashboardView } from './admin/AdminDashboardView.js';
+import { SchoolSettingsView } from './admin/SchoolSettingsView.js';
 import { StudentRosterView } from './admin/StudentRosterView.js';
 import { TeacherAccountsView } from './admin/TeacherAccountsView.js';
 import { TermsAndPeriodsView } from './admin/TermsAndPeriodsView.js';
@@ -13,6 +19,8 @@ interface DashboardShellProps {
   api: ApiClient;
   token: string;
   account: AuthenticatedAccount;
+  schoolProfile: SchoolProfile;
+  onSchoolProfileUpdated: (profile: SchoolProfile) => void;
   onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   onLogout: () => Promise<void>;
 }
@@ -23,6 +31,7 @@ type AdminSection =
   | 'terms'
   | 'students'
   | 'dashboard'
+  | 'school'
   | 'password';
 
 type TeacherSection = 'home' | 'assignments' | 'scores' | 'reports' | 'password';
@@ -32,6 +41,7 @@ const ADMIN_NAV: readonly { id: AdminSection; label: string }[] = [
   { id: 'terms', label: 'ภาคเรียนและช่วงคะแนน' },
   { id: 'students', label: 'ทะเบียนนักเรียนกลาง' },
   { id: 'dashboard', label: 'แดชบอร์ดและส่งออกข้อมูล' },
+  { id: 'school', label: 'ตั้งค่าโรงเรียน' },
 ];
 
 const TEACHER_NAV: readonly { id: TeacherSection; label: string }[] = [
@@ -44,6 +54,8 @@ export function DashboardShell({
   api,
   token,
   account,
+  schoolProfile,
+  onSchoolProfileUpdated,
   onChangePassword,
   onLogout,
 }: DashboardShellProps) {
@@ -55,14 +67,20 @@ export function DashboardShell({
   const navItems = account.role === 'admin' ? ADMIN_NAV : TEACHER_NAV;
   const roleLabel = account.role === 'admin' ? 'แอดมิน' : 'ครู';
 
-  const navigateTo = (nextSection: string) => {
+  const navigateTo = async (nextSection: string) => {
     if (
       activeSection === 'scores' &&
       nextSection !== 'scores' &&
-      hasUnsavedGridChanges &&
-      !window.confirm('มีการแก้ไขคะแนนที่ยังไม่บันทึก ต้องการออกจากหน้านี้หรือไม่?')
+      hasUnsavedGridChanges
     ) {
-      return;
+      const ok = await confirmDialog(
+        'มีการแก้ไขคะแนนที่ยังไม่บันทึก',
+        'ต้องการออกจากหน้านี้โดยไม่บันทึกหรือไม่?',
+        'ออกจากหน้านี้',
+      );
+      if (!ok) {
+        return;
+      }
     }
     setActiveSection(nextSection);
   };
@@ -72,7 +90,7 @@ export function DashboardShell({
       return (
         <ChangePasswordForm
           onSubmit={onChangePassword}
-          onCancel={() => navigateTo('home')}
+          onCancel={() => void navigateTo('home')}
         />
       );
     }
@@ -88,7 +106,7 @@ export function DashboardShell({
         <StudentRosterView
           api={api}
           token={token}
-          onGoToTerms={() => navigateTo('terms')}
+          onGoToTerms={() => void navigateTo('terms')}
         />
       );
     }
@@ -97,7 +115,17 @@ export function DashboardShell({
         <AdminDashboardView
           api={api}
           token={token}
-          onGoToTerms={() => navigateTo('terms')}
+          onGoToTerms={() => void navigateTo('terms')}
+        />
+      );
+    }
+    if (account.role === 'admin' && activeSection === 'school') {
+      return (
+        <SchoolSettingsView
+          api={api}
+          token={token}
+          schoolProfile={schoolProfile}
+          onProfileUpdated={onSchoolProfileUpdated}
         />
       );
     }
@@ -108,11 +136,11 @@ export function DashboardShell({
           token={token}
           onOpenScoreGrid={(assignmentId) => {
             setSelectedAssignmentId(assignmentId);
-            navigateTo('scores');
+            void navigateTo('scores');
           }}
           onOpenReport={(assignmentId) => {
             setSelectedAssignmentId(assignmentId);
-            navigateTo('reports');
+            void navigateTo('reports');
           }}
         />
       );
@@ -133,6 +161,7 @@ export function DashboardShell({
           api={api}
           token={token}
           initialAssignmentId={selectedAssignmentId}
+          schoolProfile={schoolProfile}
         />
       );
     }
@@ -151,7 +180,19 @@ export function DashboardShell({
     <div className="app-shell">
       <header className="topbar">
         <div className="brand">
-          <strong>ระบบส่งผลคะแนน</strong>
+          {schoolProfile.logoDataUrl && (
+            <img
+              src={schoolProfile.logoDataUrl}
+              alt="โลโก้โรงเรียน"
+              className="school-logo-sm"
+            />
+          )}
+          <div>
+            <strong>ระบบส่งผลคะแนน</strong>
+            {schoolProfile.schoolName && (
+              <div className="topbar-school-name">{schoolProfile.schoolName}</div>
+            )}
+          </div>
         </div>
         <div className="account-controls">
           <span className="badge">{roleLabel}</span>
@@ -160,7 +201,9 @@ export function DashboardShell({
             type="button"
             className="btn-secondary"
             onClick={() =>
-              navigateTo(activeSection === 'password' ? 'home' : 'password')
+              void navigateTo(
+                activeSection === 'password' ? 'home' : 'password',
+              )
             }
           >
             เปลี่ยนรหัสผ่าน
@@ -185,7 +228,7 @@ export function DashboardShell({
                   className={
                     activeSection === item.id ? 'nav-item nav-item-active' : 'nav-item'
                   }
-                  onClick={() => navigateTo(item.id)}
+                  onClick={() => void navigateTo(item.id)}
                 >
                   {item.label}
                 </button>

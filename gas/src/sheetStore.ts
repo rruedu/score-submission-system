@@ -6,7 +6,8 @@ export type SheetName =
   | 'TeachingAssignments'
   | 'Scores'
   | 'Sessions'
-  | 'AuditLogs';
+  | 'AuditLogs'
+  | 'Settings';
 
 export type SheetRow = Record<string, string>;
 
@@ -91,6 +92,7 @@ export const SHEET_HEADERS: Record<SheetName, readonly string[]> = {
     'summary_json',
     'created_at',
   ],
+  Settings: ['key', 'value', 'updated_at'],
 };
 
 export interface SheetStore {

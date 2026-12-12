@@ -12,6 +12,7 @@ import {
   downloadConsolidatedXlsx,
   downloadSingleAssignmentXlsx,
 } from '../../utils/adminExport.js';
+import { runWithPopup, showErrorModal } from '../../utils/popup.js';
 import { getErrorMessage } from '../errors.js';
 import { useAcademicTerms } from '../useAcademicTerms.js';
 
@@ -132,60 +133,79 @@ export function AdminDashboardView({
   ) => {
     setErrorMessage(null);
     setStatusMessage(null);
-    try {
-      await api.setPeriodOverrideUnlock({
-        token,
-        assignmentId,
-        periodKey,
-        unlocked,
-      });
-      setStatusMessage(
-        unlocked
-          ? `ปลดล็อกช่วง ${GRADING_PERIOD_LABELS[periodKey]} เฉพาะรายวิชาแล้ว`
-          : `ล็อกคืนช่วง ${GRADING_PERIOD_LABELS[periodKey]} แล้ว`,
-      );
+    const updated = await runWithPopup({
+      loadingTitle: 'กำลังอัปเดตสิทธิ์การส่งคะแนน...',
+      successTitle: unlocked
+        ? `ปลดล็อกช่วง ${GRADING_PERIOD_LABELS[periodKey]} เฉพาะรายวิชาแล้ว`
+        : `ล็อกคืนช่วง ${GRADING_PERIOD_LABELS[periodKey]} แล้ว`,
+      errorFallback: 'เปลี่ยนสิทธิ์ปลดล็อกไม่สำเร็จ',
+      onError: setErrorMessage,
+      onSuccess: setStatusMessage,
+      task: () =>
+        api.setPeriodOverrideUnlock({
+          token,
+          assignmentId,
+          periodKey,
+          unlocked,
+        }),
+    });
+    if (updated) {
       await loadDashboard();
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'เปลี่ยนสิทธิ์ปลดล็อกไม่สำเร็จ'));
     }
   };
 
   const handleInspect = async (assignmentId: string) => {
     setErrorMessage(null);
-    try {
-      const detail = await api.getTeachingAssignmentDetail(token, assignmentId);
+    const detail = await runWithPopup({
+      loadingTitle: 'กำลังโหลดผลคะแนน...',
+      errorFallback: 'โหลดรายละเอียดคะแนนไม่สำเร็จ',
+      onError: setErrorMessage,
+      task: () => api.getTeachingAssignmentDetail(token, assignmentId),
+    });
+    if (detail) {
       setInspectedDetail(detail);
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'โหลดรายละเอียดคะแนนไม่สำเร็จ'));
     }
   };
 
   const handleExportSingle = async (assignmentId: string) => {
     setErrorMessage(null);
-    try {
-      const detail = await api.getTeachingAssignmentDetail(token, assignmentId);
+    const detail = await runWithPopup({
+      loadingTitle: 'กำลังสร้างไฟล์ส่งออก...',
+      successTitle: 'ส่งออกไฟล์รายวิชาเรียบร้อยแล้ว',
+      errorFallback: 'ส่งออกไฟล์รายวิชาไม่สำเร็จ',
+      onError: setErrorMessage,
+      onSuccess: setStatusMessage,
+      task: () => api.getTeachingAssignmentDetail(token, assignmentId),
+    });
+    if (detail) {
       downloadSingleAssignmentXlsx(detail);
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'ส่งออกไฟล์รายวิชาไม่สำเร็จ'));
     }
   };
 
   const handleExportConsolidated = async () => {
     if (!selectedTermId || !gradeFilter || !roomFilter) {
-      setErrorMessage('กรุณาเลือกทั้งระดับชั้นและห้องก่อนส่งออกสรุปรวมทั้งห้อง');
+      const msg = 'กรุณาเลือกทั้งระดับชั้นและห้องก่อนส่งออกสรุปรวมทั้งห้อง';
+      setErrorMessage(msg);
+      await showErrorModal(msg);
       return;
     }
     setErrorMessage(null);
-    try {
-      const data = await api.getConsolidatedExportData({
-        token,
-        termId: selectedTermId,
-        gradeLevel: gradeFilter,
-        room: roomFilter,
-      });
+    const data = await runWithPopup({
+      loadingTitle: 'กำลังรวบรวมคะแนนทั้งห้อง...',
+      successTitle: 'ส่งออกไฟล์สรุปรวมทั้งห้องเรียบร้อยแล้ว',
+      errorFallback: 'ส่งออกไฟล์สรุปรวมทั้งห้องไม่สำเร็จ',
+      onError: setErrorMessage,
+      onSuccess: setStatusMessage,
+      task: () =>
+        api.getConsolidatedExportData({
+          token,
+          termId: selectedTermId,
+          gradeLevel: gradeFilter,
+          room: roomFilter,
+        }),
+    });
+    if (data) {
       downloadConsolidatedXlsx(data);
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'ส่งออกไฟล์สรุปรวมทั้งห้องไม่สำเร็จ'));
     }
   };
 

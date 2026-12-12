@@ -3,6 +3,7 @@ import {
   GRADING_PERIOD_LABELS,
   type ApiClient,
   type GradingPeriodKey,
+  type SchoolProfile,
   type TeachingAssignmentDetail,
   type TeachingAssignmentSummary,
 } from '@shared/index.js';
@@ -14,6 +15,7 @@ interface ScoreReportViewProps {
   api: ApiClient;
   token: string;
   initialAssignmentId?: string;
+  schoolProfile: SchoolProfile;
 }
 
 type ReportMode = 'class' | 'slips';
@@ -26,6 +28,7 @@ export function ScoreReportView({
   api,
   token,
   initialAssignmentId,
+  schoolProfile,
 }: ScoreReportViewProps) {
   const { terms, selectedTermId, setSelectedTermId, termsLoading, termsError } =
     useAcademicTerms(api, token);
@@ -246,6 +249,20 @@ export function ScoreReportView({
       ) : mode === 'class' ? (
         <section className="card print-area">
           <div className="report-header">
+            {(schoolProfile.logoDataUrl || schoolProfile.schoolName) && (
+              <div className="report-school-banner">
+                {schoolProfile.logoDataUrl && (
+                  <img
+                    src={schoolProfile.logoDataUrl}
+                    alt="โลโก้โรงเรียน"
+                    className="school-logo-print"
+                  />
+                )}
+                {schoolProfile.schoolName && (
+                  <strong>{schoolProfile.schoolName}</strong>
+                )}
+              </div>
+            )}
             <h3>
               รายงานผลคะแนนทั้งห้อง: {detail.assignment.subjectCode}{' '}
               {detail.assignment.subjectName}
@@ -297,7 +314,23 @@ export function ScoreReportView({
             const { total } = sumVisibleScores(student.scores, activeKeys);
             return (
               <article key={student.studentId} className="slip-card">
-                <h4>ใบแจ้งผลคะแนนรายบุคคล</h4>
+                <div className="slip-school-header">
+                  {schoolProfile.logoDataUrl && (
+                    <img
+                      src={schoolProfile.logoDataUrl}
+                      alt="โลโก้โรงเรียน"
+                      className="school-logo-sm"
+                    />
+                  )}
+                  <div>
+                    {schoolProfile.schoolName && (
+                      <div className="slip-school-name">
+                        {schoolProfile.schoolName}
+                      </div>
+                    )}
+                    <h4>ใบแจ้งผลคะแนนรายบุคคล</h4>
+                  </div>
+                </div>
                 <p className="slip-meta">
                   วิชา {detail.assignment.subjectCode}{' '}
                   {detail.assignment.subjectName} ({detail.assignment.gradeLevel}/

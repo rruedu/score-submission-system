@@ -6,6 +6,7 @@ import {
   type BulkTeacherRowInput,
   type TeacherAccountSummary,
 } from '@shared/index.js';
+import { runWithPopup, showSuccessToast } from '../../utils/popup.js';
 import { parseSpreadsheetFile } from '../../utils/spreadsheet.js';
 import { getErrorMessage } from '../errors.js';
 
@@ -61,20 +62,25 @@ export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
     event.preventDefault();
     setErrorMessage(null);
     setStatusMessage(null);
-    try {
-      await api.createTeacher({
-        token,
-        username,
-        fullName,
-        initialPassword,
-      });
+    const created = await runWithPopup({
+      loadingTitle: 'กำลังเพิ่มบัญชีครู...',
+      successTitle: 'เพิ่มบัญชีครูเรียบร้อยแล้ว',
+      errorFallback: 'ไม่สามารถเพิ่มบัญชีครูได้',
+      onError: setErrorMessage,
+      onSuccess: setStatusMessage,
+      task: () =>
+        api.createTeacher({
+          token,
+          username,
+          fullName,
+          initialPassword,
+        }),
+    });
+    if (created) {
       setUsername('');
       setFullName('');
       setInitialPassword('');
-      setStatusMessage('เพิ่มบัญชีครูเรียบร้อยแล้ว');
       await loadTeachers();
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'ไม่สามารถเพิ่มบัญชีครูได้'));
     }
   };
 
@@ -83,49 +89,68 @@ export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
     setStatusMessage(null);
     const nextStatus: AccountStatus =
       teacher.status === 'active' ? 'disabled' : 'active';
-    try {
-      await api.updateTeacher({
-        token,
-        teacherId: teacher.id,
-        fullName: teacher.fullName,
-        status: nextStatus,
-      });
+    const updated = await runWithPopup({
+      loadingTitle: 'กำลังอัปเดตสถานะบัญชีครู...',
+      successTitle: 'อัปเดตสถานะบัญชีครูแล้ว',
+      errorFallback: 'อัปเดตสถานะบัญชีครูไม่สำเร็จ',
+      onError: setErrorMessage,
+      onSuccess: setStatusMessage,
+      task: () =>
+        api.updateTeacher({
+          token,
+          teacherId: teacher.id,
+          fullName: teacher.fullName,
+          status: nextStatus,
+        }),
+    });
+    if (updated) {
       await loadTeachers();
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'อัปเดตสถานะบัญชีครูไม่สำเร็จ'));
     }
   };
 
   const handleSaveName = async (teacher: TeacherAccountSummary) => {
     setErrorMessage(null);
-    try {
-      await api.updateTeacher({
-        token,
-        teacherId: teacher.id,
-        fullName: editFullName,
-        status: teacher.status,
-      });
+    const updated = await runWithPopup({
+      loadingTitle: 'กำลังบันทึกชื่อครู...',
+      successTitle: 'แก้ไขชื่อครูเรียบร้อยแล้ว',
+      errorFallback: 'แก้ไขชื่อครูไม่สำเร็จ',
+      onError: setErrorMessage,
+      onSuccess: setStatusMessage,
+      task: () =>
+        api.updateTeacher({
+          token,
+          teacherId: teacher.id,
+          fullName: editFullName,
+          status: teacher.status,
+        }),
+    });
+    if (updated) {
       setEditingId(null);
       await loadTeachers();
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'แก้ไขชื่อครูไม่สำเร็จ'));
     }
   };
 
   const handleResetPassword = async (teacherId: string) => {
     setErrorMessage(null);
     setStatusMessage(null);
-    try {
-      await api.resetTeacherPassword({
-        token,
-        teacherId,
-        newPassword: resetPasswordValue,
-      });
+    const ok = await runWithPopup({
+      loadingTitle: 'กำลังรีเซ็ตรหัสผ่านครู...',
+      successTitle: 'รีเซ็ตรหัสผ่านครูเรียบร้อยแล้ว',
+      errorFallback: 'รีเซ็ตรหัสผ่านไม่สำเร็จ',
+      onError: setErrorMessage,
+      onSuccess: setStatusMessage,
+      task: async () => {
+        await api.resetTeacherPassword({
+          token,
+          teacherId,
+          newPassword: resetPasswordValue,
+        });
+        return true;
+      },
+    });
+    if (ok) {
       setResettingId(null);
       setResetPasswordValue('');
-      setStatusMessage('รีเซ็ตรหัสผ่านครูเรียบร้อยแล้ว');
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'รีเซ็ตรหัสผ่านไม่สำเร็จ'));
     }
   };
 
@@ -191,13 +216,18 @@ export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
       password: row.password,
       status: row.status,
     }));
-    try {
-      const res = await api.bulkImportTeachers({ token, rows });
+    const res = await runWithPopup({
+      loadingTitle: 'กำลังนำเข้าบัญชีครู...',
+      errorFallback: 'นำเข้าบัญชีครูไม่สำเร็จ',
+      onError: setErrorMessage,
+      task: () => api.bulkImportTeachers({ token, rows }),
+    });
+    if (res) {
       setPreviewRows([]);
-      setStatusMessage(`นำเข้าบัญชีครูสำเร็จ ${res.importedCount} บัญชี`);
+      const msg = `นำเข้าบัญชีครูสำเร็จ ${res.importedCount} บัญชี`;
+      setStatusMessage(msg);
+      showSuccessToast(msg);
       await loadTeachers();
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'นำเข้าบัญชีครูไม่สำเร็จ'));
     }
   };
 

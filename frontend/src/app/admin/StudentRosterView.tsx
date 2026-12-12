@@ -12,6 +12,7 @@ import type {
   StudentRecord,
   StudentStatus,
 } from '@shared/index.js';
+import { runWithPopup, showSuccessToast } from '../../utils/popup.js';
 import { parseSpreadsheetFile } from '../../utils/spreadsheet.js';
 import { getErrorMessage } from '../errors.js';
 import { useAcademicTerms } from '../useAcademicTerms.js';
@@ -123,68 +124,84 @@ export function StudentRosterView({
     }
     setErrorMessage(null);
     setStatusMessage(null);
-    try {
-      await api.upsertStudent({
-        token,
-        termId: selectedTermId,
-        studentCode,
-        fullName,
-        gradeLevel,
-        room,
-        seatNumber: Number(seatNumber || '0'),
-        status: 'active',
-      });
+    const created = await runWithPopup({
+      loadingTitle: 'กำลังเพิ่มข้อมูลนักเรียน...',
+      successTitle: 'เพิ่มข้อมูลนักเรียนเรียบร้อยแล้ว',
+      errorFallback: 'ไม่สามารถเพิ่มนักเรียนได้',
+      onError: setErrorMessage,
+      onSuccess: setStatusMessage,
+      task: () =>
+        api.upsertStudent({
+          token,
+          termId: selectedTermId,
+          studentCode,
+          fullName,
+          gradeLevel,
+          room,
+          seatNumber: Number(seatNumber || '0'),
+          status: 'active',
+        }),
+    });
+    if (created) {
       setStudentCode('');
       setFullName('');
       setSeatNumber('');
-      setStatusMessage('เพิ่มข้อมูลนักเรียนเรียบร้อยแล้ว');
       await loadStudents();
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'ไม่สามารถเพิ่มนักเรียนได้'));
     }
   };
 
   const handleSaveStudentEdit = async (student: StudentRecord) => {
     setErrorMessage(null);
     setStatusMessage(null);
-    try {
-      await api.upsertStudent({
-        token,
-        studentId: student.id,
-        termId: student.termId,
-        studentCode: editStudentCode,
-        fullName: editFullName,
-        gradeLevel: editGradeLevel,
-        room: editRoom,
-        seatNumber: Number(editSeatNumber || '0'),
-        status: student.status,
-      });
+    const updated = await runWithPopup({
+      loadingTitle: 'กำลังแก้ไขข้อมูลนักเรียน...',
+      successTitle: 'แก้ไขข้อมูลนักเรียนเรียบร้อยแล้ว',
+      errorFallback: 'แก้ไขข้อมูลนักเรียนไม่สำเร็จ',
+      onError: setErrorMessage,
+      onSuccess: setStatusMessage,
+      task: () =>
+        api.upsertStudent({
+          token,
+          studentId: student.id,
+          termId: student.termId,
+          studentCode: editStudentCode,
+          fullName: editFullName,
+          gradeLevel: editGradeLevel,
+          room: editRoom,
+          seatNumber: Number(editSeatNumber || '0'),
+          status: student.status,
+        }),
+    });
+    if (updated) {
       setEditingId(null);
-      setStatusMessage('แก้ไขข้อมูลนักเรียนเรียบร้อยแล้ว');
       await loadStudents();
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'แก้ไขข้อมูลนักเรียนไม่สำเร็จ'));
     }
   };
 
   const handleToggleStatus = async (student: StudentRecord) => {
     setErrorMessage(null);
     setStatusMessage(null);
-    try {
-      await api.upsertStudent({
-        token,
-        studentId: student.id,
-        termId: student.termId,
-        studentCode: student.studentCode,
-        fullName: student.fullName,
-        gradeLevel: student.gradeLevel,
-        room: student.room,
-        seatNumber: student.seatNumber,
-        status: student.status === 'active' ? 'withdrawn' : 'active',
-      });
+    const updated = await runWithPopup({
+      loadingTitle: 'กำลังอัปเดตสถานะนักเรียน...',
+      successTitle: 'อัปเดตสถานะนักเรียนแล้ว',
+      errorFallback: 'อัปเดตสถานะนักเรียนไม่สำเร็จ',
+      onError: setErrorMessage,
+      onSuccess: setStatusMessage,
+      task: () =>
+        api.upsertStudent({
+          token,
+          studentId: student.id,
+          termId: student.termId,
+          studentCode: student.studentCode,
+          fullName: student.fullName,
+          gradeLevel: student.gradeLevel,
+          room: student.room,
+          seatNumber: student.seatNumber,
+          status: student.status === 'active' ? 'withdrawn' : 'active',
+        }),
+    });
+    if (updated) {
       await loadStudents();
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'อัปเดตสถานะนักเรียนไม่สำเร็จ'));
     }
   };
 
@@ -258,17 +275,23 @@ export function StudentRosterView({
       seatNumber: r.seatNumber,
       status: r.status,
     }));
-    try {
-      const res = await api.bulkImportStudents({
-        token,
-        termId: selectedTermId,
-        rows,
-      });
+    const res = await runWithPopup({
+      loadingTitle: 'กำลังนำเข้าข้อมูลนักเรียน...',
+      errorFallback: 'นำเข้านักเรียนไม่สำเร็จ',
+      onError: setErrorMessage,
+      task: () =>
+        api.bulkImportStudents({
+          token,
+          termId: selectedTermId,
+          rows,
+        }),
+    });
+    if (res) {
       setPreviewRows([]);
-      setStatusMessage(`นำเข้านักเรียนสำเร็จ ${res.importedCount} คน`);
+      const msg = `นำเข้านักเรียนสำเร็จ ${res.importedCount} คน`;
+      setStatusMessage(msg);
+      showSuccessToast(msg);
       await loadStudents();
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'นำเข้านักเรียนไม่สำเร็จ'));
     }
   };
 

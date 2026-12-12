@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react';
-import type { ApiClient, AuthenticatedAccount } from '@shared/index.js';
+import type {
+  ApiClient,
+  AuthenticatedAccount,
+  SchoolProfile,
+} from '@shared/index.js';
+import { withLoadingPopup } from '../utils/popup.js';
 import { DashboardShell } from './DashboardShell.js';
 import { LoginPage } from './LoginPage.js';
 
@@ -14,9 +19,30 @@ export function App({ api }: AppProps) {
     token: string;
     account: AuthenticatedAccount;
   } | null>(null);
+  const [schoolProfile, setSchoolProfile] = useState<SchoolProfile>({
+    schoolName: '',
+    logoDataUrl: null,
+  });
   const [restoring, setRestoring] = useState(() =>
     Boolean(window.localStorage.getItem(SESSION_TOKEN_KEY)),
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getSchoolProfile()
+      .then((profile) => {
+        if (!cancelled) {
+          setSchoolProfile(profile);
+        }
+      })
+      .catch(() => {
+        // Keep default empty SchoolProfile if backend settings aren't reachable yet
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
 
   useEffect(() => {
     const storedToken = window.localStorage.getItem(SESSION_TOKEN_KEY);
@@ -51,7 +77,9 @@ export function App({ api }: AppProps) {
   }, [api]);
 
   const handleLogin = async (username: string, password: string) => {
-    const result = await api.login({ username, password });
+    const result = await withLoadingPopup('กำลังเข้าสู่ระบบ...', () =>
+      api.login({ username, password }),
+    );
     window.localStorage.setItem(SESSION_TOKEN_KEY, result.token);
     setSession({ token: result.token, account: result.account });
   };
@@ -71,11 +99,13 @@ export function App({ api }: AppProps) {
     if (!session) {
       return;
     }
-    await api.changePassword({
-      token: session.token,
-      currentPassword,
-      newPassword,
-    });
+    await withLoadingPopup('กำลังบันทึกรหัสผ่านใหม่...', () =>
+      api.changePassword({
+        token: session.token,
+        currentPassword,
+        newPassword,
+      }),
+    );
   };
 
   if (restoring) {
@@ -87,7 +117,7 @@ export function App({ api }: AppProps) {
   }
 
   if (!session) {
-    return <LoginPage onLogin={handleLogin} />;
+    return <LoginPage schoolProfile={schoolProfile} onLogin={handleLogin} />;
   }
 
   return (
@@ -95,6 +125,8 @@ export function App({ api }: AppProps) {
       api={api}
       token={session.token}
       account={session.account}
+      schoolProfile={schoolProfile}
+      onSchoolProfileUpdated={setSchoolProfile}
       onChangePassword={handleChangePassword}
       onLogout={handleLogout}
     />

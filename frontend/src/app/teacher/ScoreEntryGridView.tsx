@@ -16,6 +16,7 @@ import {
   type TeachingAssignmentDetail,
   type TeachingAssignmentSummary,
 } from '@shared/index.js';
+import { confirmDialog, runWithPopup } from '../../utils/popup.js';
 import {
   downloadScoreFormCsv,
   downloadScoreFormXlsx,
@@ -339,15 +340,22 @@ export function ScoreEntryGridView({
     setErrorMessage(null);
     setStatusMessage(null);
     try {
-      const updated = await api.saveScoreBatch({
-        token,
-        assignmentId: detail.assignment.id,
-        updates: dirtyUpdates,
+      const updated = await runWithPopup({
+        loadingTitle: 'กำลังบันทึกคะแนน...',
+        successTitle: 'บันทึกคะแนนเรียบร้อยแล้ว',
+        errorFallback: 'บันทึกคะแนนไม่สำเร็จ',
+        onError: setErrorMessage,
+        onSuccess: setStatusMessage,
+        task: () =>
+          api.saveScoreBatch({
+            token,
+            assignmentId: detail.assignment.id,
+            updates: dirtyUpdates,
+          }),
       });
-      hydrateFromDetail(updated);
-      setStatusMessage('บันทึกคะแนนเรียบร้อยแล้ว');
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'บันทึกคะแนนไม่สำเร็จ'));
+      if (updated) {
+        hydrateFromDetail(updated);
+      }
     } finally {
       setSaving(false);
     }
@@ -361,15 +369,22 @@ export function ScoreEntryGridView({
     setErrorMessage(null);
     setStatusMessage(null);
     try {
-      const updated = await api.saveScoreBatch({
-        token,
-        assignmentId: detail.assignment.id,
-        updates,
+      const updated = await runWithPopup({
+        loadingTitle: 'กำลังนำเข้าคะแนนจากไฟล์...',
+        successTitle: 'นำเข้าคะแนนจากไฟล์เรียบร้อยแล้ว',
+        errorFallback: 'นำเข้าคะแนนจากไฟล์ไม่สำเร็จ',
+        onError: setErrorMessage,
+        onSuccess: setStatusMessage,
+        task: () =>
+          api.saveScoreBatch({
+            token,
+            assignmentId: detail.assignment.id,
+            updates,
+          }),
       });
-      hydrateFromDetail(updated);
-      setStatusMessage('นำเข้าคะแนนจากไฟล์เรียบร้อยแล้ว');
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'นำเข้าคะแนนจากไฟล์ไม่สำเร็จ'));
+      if (updated) {
+        hydrateFromDetail(updated);
+      }
     } finally {
       setSaving(false);
     }
@@ -379,32 +394,49 @@ export function ScoreEntryGridView({
     if (!detail || isDirty) {
       return;
     }
+    const confirmed = await confirmDialog(
+      `ยืนยันส่งคะแนน ${GRADING_PERIOD_LABELS[periodKey]}`,
+      'เมื่อยืนยันส่งแล้ว สถานะบนแดชบอร์ดจะเปลี่ยนเป็น "ส่งแล้ว"',
+      'ยืนยันส่งคะแนน',
+    );
+    if (!confirmed) {
+      return;
+    }
     setSaving(true);
     setErrorMessage(null);
     setStatusMessage(null);
     try {
-      const updated = await api.submitGradingPeriod({
-        token,
-        assignmentId: detail.assignment.id,
-        periodKey,
+      const updated = await runWithPopup({
+        loadingTitle: `กำลังยืนยันส่งคะแนน ${GRADING_PERIOD_LABELS[periodKey]}...`,
+        successTitle: `ยืนยันส่งคะแนน ${GRADING_PERIOD_LABELS[periodKey]} เรียบร้อยแล้ว`,
+        errorFallback: 'ยืนยันส่งคะแนนไม่สำเร็จ',
+        onError: setErrorMessage,
+        onSuccess: setStatusMessage,
+        task: () =>
+          api.submitGradingPeriod({
+            token,
+            assignmentId: detail.assignment.id,
+            periodKey,
+          }),
       });
-      hydrateFromDetail(updated);
-      setStatusMessage(
-        `ยืนยันส่งคะแนน ${GRADING_PERIOD_LABELS[periodKey]} เรียบร้อยแล้ว`,
-      );
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'ยืนยันส่งคะแนนไม่สำเร็จ'));
+      if (updated) {
+        hydrateFromDetail(updated);
+      }
     } finally {
       setSaving(false);
     }
   };
 
-  const handleTermOrAssignmentSwitch = (fn: () => void) => {
-    if (
-      isDirty &&
-      !window.confirm('มีการแก้ไขคะแนนที่ยังไม่บันทึก ต้องการละทิ้งการเปลี่ยนแปลงหรือไม่?')
-    ) {
-      return;
+  const handleTermOrAssignmentSwitch = async (fn: () => void) => {
+    if (isDirty) {
+      const ok = await confirmDialog(
+        'มีการแก้ไขคะแนนที่ยังไม่บันทึก',
+        'ต้องการละทิ้งการเปลี่ยนแปลงหรือไม่?',
+        'ละทิ้งการเปลี่ยนแปลง',
+      );
+      if (!ok) {
+        return;
+      }
     }
     fn();
   };
@@ -425,7 +457,9 @@ export function ScoreEntryGridView({
                 value={selectedTermId}
                 onChange={(e) => {
                   const nextId = e.target.value;
-                  handleTermOrAssignmentSwitch(() => setSelectedTermId(nextId));
+                  void handleTermOrAssignmentSwitch(() =>
+                    setSelectedTermId(nextId),
+                  );
                 }}
               >
                 {terms.map((t) => (
@@ -441,7 +475,7 @@ export function ScoreEntryGridView({
                 value={selectedAssignmentId}
                 onChange={(e) => {
                   const nextId = e.target.value;
-                  handleTermOrAssignmentSwitch(() =>
+                  void handleTermOrAssignmentSwitch(() =>
                     setSelectedAssignmentId(nextId),
                   );
                 }}

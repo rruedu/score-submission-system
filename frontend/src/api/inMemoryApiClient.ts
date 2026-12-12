@@ -3,6 +3,7 @@ import {
   ApiError,
   GRADING_PERIOD_LABELS,
   GRADING_PERIOD_ORDER,
+  SCHOOL_LOGO_MAX_DATA_URL_LENGTH,
   type AcademicTerm,
   type AccountRole,
   type AdminAssignmentRow,
@@ -16,6 +17,7 @@ import {
   type OverrideUnlocksByPeriod,
   type PeriodCompletionCount,
   type RoomOption,
+  type SchoolProfile,
   type ScoreValuesByPeriod,
   type StudentRecord,
   type StudentScoreRow,
@@ -82,6 +84,7 @@ export function createInMemoryApiClient(
   }
   const assignments: StoredAssignment[] = [];
   const scoreMap = new Map<string, ScoreValuesByPeriod>();
+  let schoolProfile: SchoolProfile = { schoolName: '', logoDataUrl: null };
   let idCounter = 0;
 
   const scoreKey = (assignmentId: string, studentId: string) =>
@@ -939,6 +942,25 @@ export function createInMemoryApiClient(
         room: input.room.trim(),
         assignments: details,
       };
+    },
+
+    async getSchoolProfile() {
+      return { ...schoolProfile };
+    },
+
+    async updateSchoolProfile(input) {
+      requireAdmin(input.token);
+      if (
+        input.logoDataUrl &&
+        input.logoDataUrl.length > SCHOOL_LOGO_MAX_DATA_URL_LENGTH
+      ) {
+        throw new ApiError('VALIDATION_ERROR', 'ขนาดโลโก้ใหญ่เกินกำหนด');
+      }
+      schoolProfile = {
+        schoolName: input.schoolName.trim(),
+        logoDataUrl: input.logoDataUrl ? input.logoDataUrl.trim() : null,
+      };
+      return { ...schoolProfile };
     },
   };
 }

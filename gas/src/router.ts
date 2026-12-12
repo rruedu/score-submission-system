@@ -281,6 +281,22 @@ export function handleAction(
           }),
         };
 
+      case 'getSchoolProfile':
+        return {
+          ok: true,
+          data: backend.getSchoolProfile(),
+        };
+      case 'updateSchoolProfile':
+        return {
+          ok: true,
+          data: backend.updateSchoolProfile({
+            token: requireString(payload, 'token'),
+            schoolName: requireString(payload, 'schoolName'),
+            logoDataUrl:
+              typeof payload.logoDataUrl === 'string' ? payload.logoDataUrl : null,
+          }),
+        };
+
       default:
         throw new ApiError('NOT_FOUND', `Unknown action: ${envelope.action}`);
     }

@@ -6,6 +6,7 @@ import {
   type GradingPeriodKey,
   type GradingPeriodStatus,
 } from '@shared/index.js';
+import { runWithPopup } from '../../utils/popup.js';
 import { getErrorMessage } from '../errors.js';
 
 interface TermsAndPeriodsViewProps {
@@ -44,31 +45,41 @@ export function TermsAndPeriodsView({ api, token }: TermsAndPeriodsViewProps) {
     setErrorMessage(null);
     setStatusMessage(null);
     const label = `${termNumber.trim()}/${academicYear.trim()}`;
-    try {
-      await api.createTerm({
-        token,
-        academicYear,
-        termNumber,
-        displayLabel: label,
-        activate: activateOnCreate,
-      });
+    const created = await runWithPopup({
+      loadingTitle: 'กำลังสร้างภาคเรียน...',
+      successTitle: `สร้างภาคเรียน ${label} เรียบร้อยแล้ว`,
+      errorFallback: 'สร้างภาคเรียนไม่สำเร็จ',
+      onError: setErrorMessage,
+      onSuccess: setStatusMessage,
+      task: () =>
+        api.createTerm({
+          token,
+          academicYear,
+          termNumber,
+          displayLabel: label,
+          activate: activateOnCreate,
+        }),
+    });
+    if (created) {
       setAcademicYear('');
       setTermNumber('');
-      setStatusMessage(`สร้างภาคเรียน ${label} เรียบร้อยแล้ว`);
       await loadTerms();
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'สร้างภาคเรียนไม่สำเร็จ'));
     }
   };
 
   const handleSetActive = async (termId: string) => {
     setErrorMessage(null);
     setStatusMessage(null);
-    try {
-      await api.setActiveTerm({ token, termId });
+    const updated = await runWithPopup({
+      loadingTitle: 'กำลังตั้งค่าภาคเรียนปัจจุบัน...',
+      successTitle: 'ตั้งค่าภาคเรียนปัจจุบันเรียบร้อยแล้ว',
+      errorFallback: 'ตั้งค่าภาคเรียนปัจจุบันไม่สำเร็จ',
+      onError: setErrorMessage,
+      onSuccess: setStatusMessage,
+      task: () => api.setActiveTerm({ token, termId }),
+    });
+    if (updated) {
       await loadTerms();
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'ตั้งค่าภาคเรียนปัจจุบันไม่สำเร็จ'));
     }
   };
 
@@ -79,19 +90,22 @@ export function TermsAndPeriodsView({ api, token }: TermsAndPeriodsViewProps) {
   ) => {
     setErrorMessage(null);
     setStatusMessage(null);
-    try {
-      const updated = await api.setGradingPeriodStatus({
-        token,
-        termId,
-        periodKey,
-        status,
-      });
+    const updated = await runWithPopup({
+      loadingTitle: 'กำลังอัปเดตสถานะช่วงคะแนน...',
+      successTitle: `อัปเดตสถานะช่วงคะแนน ${GRADING_PERIOD_LABELS[periodKey]} แล้ว`,
+      errorFallback: 'เปลี่ยนสถานะช่วงคะแนนไม่สำเร็จ',
+      onError: setErrorMessage,
+      onSuccess: setStatusMessage,
+      task: () =>
+        api.setGradingPeriodStatus({
+          token,
+          termId,
+          periodKey,
+          status,
+        }),
+    });
+    if (updated) {
       setTerms((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
-      setStatusMessage(
-        `อัปเดตสถานะช่วงคะแนน ${GRADING_PERIOD_LABELS[periodKey]} แล้ว`,
-      );
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'เปลี่ยนสถานะช่วงคะแนนไม่สำเร็จ'));
     }
   };
 

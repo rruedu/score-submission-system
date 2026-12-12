@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { showErrorModal, showSuccessToast } from '../utils/popup.js';
 import { getErrorMessage } from './errors.js';
 
 interface ChangePasswordFormProps {
@@ -23,21 +24,25 @@ export function ChangePasswordForm({
     setSuccessMessage(null);
 
     if (newPassword !== confirmPassword) {
-      setErrorMessage('รหัสผ่านใหม่และการยืนยันไม่ตรงกัน');
+      const mismatch = 'รหัสผ่านใหม่และการยืนยันไม่ตรงกัน';
+      setErrorMessage(mismatch);
+      await showErrorModal(mismatch);
       return;
     }
 
     setSubmitting(true);
     try {
       await onSubmit(currentPassword, newPassword);
-      setSuccessMessage('เปลี่ยนรหัสผ่านเรียบร้อยแล้ว');
+      const okMsg = 'เปลี่ยนรหัสผ่านเรียบร้อยแล้ว';
+      setSuccessMessage(okMsg);
+      showSuccessToast(okMsg);
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
     } catch (error) {
-      setErrorMessage(
-        getErrorMessage(error, 'ไม่สามารถเปลี่ยนรหัสผ่านได้ กรุณาลองใหม่'),
-      );
+      const msg = getErrorMessage(error, 'ไม่สามารถเปลี่ยนรหัสผ่านได้ กรุณาลองใหม่');
+      setErrorMessage(msg);
+      await showErrorModal(msg);
     } finally {
       setSubmitting(false);
     }

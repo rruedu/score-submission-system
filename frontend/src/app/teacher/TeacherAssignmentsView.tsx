@@ -8,6 +8,7 @@ import {
   type TeachingAssignmentDetail,
   type TeachingAssignmentSummary,
 } from '@shared/index.js';
+import { runWithPopup } from '../../utils/popup.js';
 import { getErrorMessage } from '../errors.js';
 import { useAcademicTerms } from '../useAcademicTerms.js';
 
@@ -108,42 +109,52 @@ export function TeacherAssignmentsView({
     setStatusMessage(null);
     const [gradeLevel = '', room = ''] = selectedRoomKey.split('::');
 
-    try {
-      await api.createTeachingAssignment({
-        token,
-        termId: selectedTermId,
-        gradeLevel,
-        room,
-        subjectCode,
-        subjectName,
-        maxScores,
-      });
+    const created = await runWithPopup({
+      loadingTitle: 'กำลังบันทึกรายวิชาที่สอน...',
+      successTitle: 'สร้างรายวิชาที่สอนเรียบร้อยแล้ว',
+      errorFallback: 'ไม่สามารถสร้างรายวิชาที่สอนได้',
+      onError: setErrorMessage,
+      onSuccess: setStatusMessage,
+      task: () =>
+        api.createTeachingAssignment({
+          token,
+          termId: selectedTermId,
+          gradeLevel,
+          room,
+          subjectCode,
+          subjectName,
+          maxScores,
+        }),
+    });
+    if (created) {
       setSubjectCode('');
       setSubjectName('');
       setMaxScores({ ...DEFAULT_MAX_SCORES });
-      setStatusMessage('สร้างรายวิชาที่สอนเรียบร้อยแล้ว');
       await loadTermData();
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'ไม่สามารถสร้างรายวิชาที่สอนได้'));
     }
   };
 
   const handleSaveEdit = async (assignmentId: string) => {
     setErrorMessage(null);
     setStatusMessage(null);
-    try {
-      await api.updateTeachingAssignment({
-        token,
-        assignmentId,
-        subjectCode: editCode,
-        subjectName: editName,
-        maxScores: editMaxScores,
-      });
+    const updated = await runWithPopup({
+      loadingTitle: 'กำลังบันทึกการแก้ไขรายวิชา...',
+      successTitle: 'อัปเดตรายวิชาที่สอนเรียบร้อยแล้ว',
+      errorFallback: 'แก้ไขรายวิชาที่สอนไม่สำเร็จ',
+      onError: setErrorMessage,
+      onSuccess: setStatusMessage,
+      task: () =>
+        api.updateTeachingAssignment({
+          token,
+          assignmentId,
+          subjectCode: editCode,
+          subjectName: editName,
+          maxScores: editMaxScores,
+        }),
+    });
+    if (updated) {
       setEditingId(null);
-      setStatusMessage('อัปเดตรายวิชาที่สอนเรียบร้อยแล้ว');
       await loadTermData();
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'แก้ไขรายวิชาที่สอนไม่สำเร็จ'));
     }
   };
 

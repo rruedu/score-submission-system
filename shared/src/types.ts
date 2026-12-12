@@ -176,6 +176,13 @@ export interface ConsolidatedExportData {
   assignments: TeachingAssignmentDetail[];
 }
 
+export const SCHOOL_LOGO_MAX_DATA_URL_LENGTH = 45_000;
+
+export interface SchoolProfile {
+  schoolName: string;
+  logoDataUrl: string | null;
+}
+
 export type ApiErrorCode =
   | 'UNAUTHORIZED'
   | 'FORBIDDEN'

@@ -59,7 +59,12 @@ describe('Teacher Teaching Assignment Setup UI', () => {
     await user.type(screen.getByLabelText('คะแนนเต็ม ก่อนกลางภาค'), '10');
     await user.click(screen.getByRole('button', { name: 'บันทึกรายวิชาที่สอน' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
+    expect(await screen.findByRole('dialog')).toHaveTextContent(
+      /ผลรวมคะแนนเต็มทั้ง 4 ช่วงต้องเท่ากับ 100/,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'ตกลง' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(
       /ผลรวมคะแนนเต็มทั้ง 4 ช่วงต้องเท่ากับ 100/,
     );
 

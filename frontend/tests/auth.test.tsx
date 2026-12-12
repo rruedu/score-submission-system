@@ -30,9 +30,14 @@ describe('Authentication and role navigation UI', () => {
     await user.type(screen.getByLabelText('รหัสผ่าน'), 'wrong-pass');
     await user.click(screen.getByRole('button', { name: 'เข้าสู่ระบบ' }));
 
-    expect(
-      await screen.findByRole('alert'),
-    ).toHaveTextContent('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
+    expect(await screen.findByRole('dialog')).toHaveTextContent(
+      'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง',
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'ตกลง' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง',
+    );
 
     await user.clear(screen.getByLabelText('รหัสผ่าน'));
     await user.type(screen.getByLabelText('รหัสผ่าน'), 'Password123!');
@@ -137,7 +142,12 @@ describe('Authentication and role navigation UI', () => {
     await user.type(screen.getByLabelText('ยืนยันรหัสผ่านใหม่'), 'Mismatch999!');
     await user.click(screen.getByRole('button', { name: 'บันทึกรหัสผ่านใหม่' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
+    expect(await screen.findByRole('dialog')).toHaveTextContent(
+      'รหัสผ่านใหม่และการยืนยันไม่ตรงกัน',
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'ตกลง' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(
       'รหัสผ่านใหม่และการยืนยันไม่ตรงกัน',
     );
 
