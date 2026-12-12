@@ -6,8 +6,13 @@ import {
   type BulkTeacherRowInput,
   type TeacherAccountSummary,
 } from '@shared/index.js';
+import {
+  downloadTeacherTemplateCsv,
+  downloadTeacherTemplateXlsx,
+} from '../../utils/importTemplates.js';
 import { runWithPopup, showSuccessToast } from '../../utils/popup.js';
 import { parseSpreadsheetFile } from '../../utils/spreadsheet.js';
+import { DownloadIcon } from '../Icons.js';
 import { getErrorMessage } from '../errors.js';
 
 interface TeacherAccountsViewProps {
@@ -283,10 +288,39 @@ export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
       </section>
 
       <section className="card">
-        <h3>นำเข้าบัญชีครูแบบไฟล์ (.xlsx / .csv)</h3>
-        <p className="subtitle">
-          คอลัมน์ที่รองรับ: <code>username</code>, <code>fullName</code>, <code>password</code>
-        </p>
+        <div className="row-between">
+          <div>
+            <h3>นำเข้าบัญชีครูแบบไฟล์ (.xlsx / .csv)</h3>
+            <p className="subtitle">
+              คอลัมน์ที่รองรับ: <code>username</code>, <code>fullName</code>,{' '}
+              <code>password</code>
+            </p>
+          </div>
+          <div className="row-actions">
+            <button
+              type="button"
+              className="btn-secondary btn-compact"
+              onClick={() => {
+                downloadTeacherTemplateXlsx();
+                showSuccessToast('ดาวน์โหลดไฟล์ตัวอย่าง (.xlsx) เรียบร้อยแล้ว');
+              }}
+            >
+              <DownloadIcon className="ui-icon-sm" />
+              <span>ดาวน์โหลดไฟล์ตัวอย่าง (.xlsx)</span>
+            </button>
+            <button
+              type="button"
+              className="btn-secondary btn-compact"
+              onClick={() => {
+                downloadTeacherTemplateCsv();
+                showSuccessToast('ดาวน์โหลดไฟล์ตัวอย่าง (.csv) เรียบร้อยแล้ว');
+              }}
+            >
+              <DownloadIcon className="ui-icon-sm" />
+              <span>ดาวน์โหลดไฟล์ตัวอย่าง (.csv)</span>
+            </button>
+          </div>
+        </div>
         <label className="field">
           <span>นำเข้าไฟล์บัญชีครู (.xlsx / .csv)</span>
           <input type="file" accept=".xlsx,.csv" onChange={handleFileChange} />

@@ -12,8 +12,13 @@ import type {
   StudentRecord,
   StudentStatus,
 } from '@shared/index.js';
+import {
+  downloadStudentTemplateCsv,
+  downloadStudentTemplateXlsx,
+} from '../../utils/importTemplates.js';
 import { runWithPopup, showSuccessToast } from '../../utils/popup.js';
 import { parseSpreadsheetFile } from '../../utils/spreadsheet.js';
+import { DownloadIcon } from '../Icons.js';
 import { getErrorMessage } from '../errors.js';
 import { useAcademicTerms } from '../useAcademicTerms.js';
 
@@ -419,11 +424,39 @@ export function StudentRosterView({
       </section>
 
       <section className="card">
-        <h3>นำเข้านักเรียนแบบไฟล์ (.xlsx / .csv)</h3>
-        <p className="subtitle">
-          คอลัมน์ที่รองรับ: <code>studentCode</code>, <code>fullName</code>,{' '}
-          <code>gradeLevel</code>, <code>room</code>, <code>seatNumber</code>
-        </p>
+        <div className="row-between">
+          <div>
+            <h3>นำเข้านักเรียนแบบไฟล์ (.xlsx / .csv)</h3>
+            <p className="subtitle">
+              คอลัมน์ที่รองรับ: <code>studentCode</code>, <code>fullName</code>,{' '}
+              <code>gradeLevel</code>, <code>room</code>, <code>seatNumber</code>
+            </p>
+          </div>
+          <div className="row-actions">
+            <button
+              type="button"
+              className="btn-secondary btn-compact"
+              onClick={() => {
+                downloadStudentTemplateXlsx();
+                showSuccessToast('ดาวน์โหลดไฟล์ตัวอย่าง (.xlsx) เรียบร้อยแล้ว');
+              }}
+            >
+              <DownloadIcon className="ui-icon-sm" />
+              <span>ดาวน์โหลดไฟล์ตัวอย่าง (.xlsx)</span>
+            </button>
+            <button
+              type="button"
+              className="btn-secondary btn-compact"
+              onClick={() => {
+                downloadStudentTemplateCsv();
+                showSuccessToast('ดาวน์โหลดไฟล์ตัวอย่าง (.csv) เรียบร้อยแล้ว');
+              }}
+            >
+              <DownloadIcon className="ui-icon-sm" />
+              <span>ดาวน์โหลดไฟล์ตัวอย่าง (.csv)</span>
+            </button>
+          </div>
+        </div>
         <label className="field">
           <span>นำเข้าไฟล์ข้อมูลนักเรียน (.xlsx / .csv)</span>
           <input type="file" accept=".xlsx,.csv" onChange={handleFileChange} />

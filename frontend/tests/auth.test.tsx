@@ -38,6 +38,7 @@ describe('Authentication and role navigation UI', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง',
     );
+    await screen.findByRole('button', { name: 'เข้าสู่ระบบ' });
 
     await user.clear(screen.getByLabelText('รหัสผ่าน'));
     await user.type(screen.getByLabelText('รหัสผ่าน'), 'Password123!');
