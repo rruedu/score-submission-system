@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import type { SchoolProfile } from '@shared/index.js';
 import { showErrorModal } from '../utils/popup.js';
-import { SchoolBrandBlock } from './SchoolBrandHeader.js';
+import { GraduationCapIcon } from './Icons.js';
+import { SchoolLogoImg } from './SchoolBrandHeader.js';
 import { getErrorMessage } from './errors.js';
 
 interface LoginPageProps {
@@ -33,15 +34,30 @@ export function LoginPage({ schoolProfile, onLogin }: LoginPageProps) {
   return (
     <main className="auth-layout">
       <section className="card auth-card" aria-labelledby="login-heading">
-        <SchoolBrandBlock
-          schoolProfile={schoolProfile}
-          containerClassName="school-auth-header"
-          logoClassName="school-logo-lg"
-          nameClassName="school-name-title"
-        />
+        <div className="school-auth-header">
+          <div className="brand-logo-box brand-logo-box-lg bg-gradient-flow">
+            {schoolProfile.logoDataUrl ? (
+              <SchoolLogoImg
+                logoDataUrl={schoolProfile.logoDataUrl}
+                className="brand-logo-img"
+              />
+            ) : (
+              <GraduationCapIcon className="ui-icon-lg" />
+            )}
+          </div>
+          <div className="brand-title-row">
+            <span className="brand-title text-gradient-flow">SCORE FLOW</span>
+            <span className="brand-version">v2.0</span>
+          </div>
+          {schoolProfile.schoolName && (
+            <div className="school-name-title">{schoolProfile.schoolName}</div>
+          )}
+        </div>
 
-        <h1 id="login-heading">ระบบส่งผลคะแนน</h1>
-        <p className="subtitle">เข้าสู่ระบบสำหรับครูและแอดมิน</p>
+        <h1 id="login-heading" className="auth-heading">
+          ระบบส่งผลคะแนน
+        </h1>
+        <p className="subtitle auth-subtitle">เข้าสู่ระบบสำหรับครูและแอดมิน</p>
 
         {errorMessage && (
           <div className="alert alert-error" role="alert">
@@ -57,6 +73,7 @@ export function LoginPage({ schoolProfile, onLogin }: LoginPageProps) {
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               autoComplete="username"
+              placeholder="กรอกชื่อผู้ใช้"
               required
             />
           </label>
@@ -68,11 +85,12 @@ export function LoginPage({ schoolProfile, onLogin }: LoginPageProps) {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete="current-password"
+              placeholder="กรอกรหัสผ่าน"
               required
             />
           </label>
 
-          <button type="submit" className="btn-primary" disabled={submitting}>
+          <button type="submit" className="btn-primary btn-block" disabled={submitting}>
             {submitting ? 'กำลังตรวจสอบ...' : 'เข้าสู่ระบบ'}
           </button>
         </form>

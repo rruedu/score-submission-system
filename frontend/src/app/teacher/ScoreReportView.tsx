@@ -248,7 +248,7 @@ export function ScoreReportView({
           <p className="subtitle">ยังไม่มีช่วงคะแนนที่เปิดให้แสดงผล</p>
         </section>
       ) : mode === 'class' ? (
-        <section className="card print-area">
+        <section className="card paper-canvas print-area">
           <div className="report-header">
             <SchoolBrandBlock
               schoolProfile={schoolProfile}
@@ -302,7 +302,7 @@ export function ScoreReportView({
           </table>
         </section>
       ) : (
-        <section className="slips-grid print-area">
+        <section className="paper-canvas slips-grid print-area">
           {detail.students.map((student) => {
             const { total } = sumVisibleScores(student.scores, activeKeys);
             return (

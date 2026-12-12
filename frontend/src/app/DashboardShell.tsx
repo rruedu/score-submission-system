@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState, type ComponentType, type SVGProps } from 'react';
 import type {
   ApiClient,
   AuthenticatedAccount,
@@ -6,6 +6,24 @@ import type {
 } from '@shared/index.js';
 import { confirmDialog } from '../utils/popup.js';
 import { ChangePasswordForm } from './ChangePasswordForm.js';
+import { HomeOverviewView } from './HomeOverviewView.js';
+import {
+  BookOpenIcon,
+  BuildingSchoolIcon,
+  CalendarCheckIcon,
+  CameraIcon,
+  ChartPieIcon,
+  CloseIcon,
+  DashboardIcon,
+  GraduationCapIcon,
+  GridEditIcon,
+  KeyIcon,
+  LogoutIcon,
+  MenuIcon,
+  PrinterIcon,
+  StudentsIcon,
+  UsersGearIcon,
+} from './Icons.js';
 import { SchoolLogoImg } from './SchoolBrandHeader.js';
 import { AdminDashboardView } from './admin/AdminDashboardView.js';
 import { SchoolSettingsView } from './admin/SchoolSettingsView.js';
@@ -37,18 +55,27 @@ type AdminSection =
 
 type TeacherSection = 'home' | 'assignments' | 'scores' | 'reports' | 'password';
 
-const ADMIN_NAV: readonly { id: AdminSection; label: string }[] = [
-  { id: 'teachers', label: 'จัดการบัญชีครู' },
-  { id: 'terms', label: 'ภาคเรียนและช่วงคะแนน' },
-  { id: 'students', label: 'ทะเบียนนักเรียนกลาง' },
-  { id: 'dashboard', label: 'แดชบอร์ดและส่งออกข้อมูล' },
-  { id: 'school', label: 'ตั้งค่าโรงเรียน' },
+interface NavEntry {
+  id: AdminSection | TeacherSection;
+  label: string;
+  iconClass: string;
+  Icon: ComponentType<SVGProps<SVGSVGElement>>;
+}
+
+const ADMIN_NAV: readonly NavEntry[] = [
+  { id: 'home', label: 'ภาพรวมระบบ', iconClass: 'nav-icon-purple', Icon: DashboardIcon },
+  { id: 'teachers', label: 'จัดการบัญชีครู', iconClass: 'nav-icon-indigo', Icon: UsersGearIcon },
+  { id: 'terms', label: 'ภาคเรียนและช่วงคะแนน', iconClass: 'nav-icon-pink', Icon: CalendarCheckIcon },
+  { id: 'students', label: 'ทะเบียนนักเรียนกลาง', iconClass: 'nav-icon-violet', Icon: StudentsIcon },
+  { id: 'dashboard', label: 'แดชบอร์ดและส่งออกข้อมูล', iconClass: 'nav-icon-emerald', Icon: ChartPieIcon },
+  { id: 'school', label: 'ตั้งค่าโรงเรียน', iconClass: 'nav-icon-amber', Icon: BuildingSchoolIcon },
 ];
 
-const TEACHER_NAV: readonly { id: TeacherSection; label: string }[] = [
-  { id: 'assignments', label: 'รายวิชาที่สอน' },
-  { id: 'scores', label: 'กรอกและนำเข้าคะแนน' },
-  { id: 'reports', label: 'พิมพ์รายงานคะแนน' },
+const TEACHER_NAV: readonly NavEntry[] = [
+  { id: 'home', label: 'ภาพรวมระบบ', iconClass: 'nav-icon-purple', Icon: DashboardIcon },
+  { id: 'assignments', label: 'รายวิชาที่สอน', iconClass: 'nav-icon-indigo', Icon: BookOpenIcon },
+  { id: 'scores', label: 'กรอกและนำเข้าคะแนน', iconClass: 'nav-icon-pink', Icon: GridEditIcon },
+  { id: 'reports', label: 'พิมพ์รายงานคะแนน', iconClass: 'nav-icon-emerald', Icon: PrinterIcon },
 ];
 
 export function DashboardShell({
@@ -65,8 +92,28 @@ export function DashboardShell({
     string | undefined
   >(undefined);
   const [hasUnsavedGridChanges, setHasUnsavedGridChanges] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const navItems = account.role === 'admin' ? ADMIN_NAV : TEACHER_NAV;
   const roleLabel = account.role === 'admin' ? 'แอดมิน' : 'ครู';
+  const currentSectionLabel =
+    activeSection === 'password'
+      ? 'เปลี่ยนรหัสผ่าน'
+      : (navItems.find((item) => item.id === activeSection)?.label ?? 'ภาพรวมระบบ');
+
+  useEffect(() => {
+    if (!mobileNavOpen) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMobileNavOpen(false);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [mobileNavOpen]);
 
   const confirmLeaveIfUnsaved = async () => {
     if (activeSection !== 'scores' || !hasUnsavedGridChanges) {
@@ -84,12 +131,14 @@ export function DashboardShell({
       return;
     }
     setActiveSection(nextSection);
+    setMobileNavOpen(false);
   };
 
   const handleLogoutClick = async () => {
     if (!(await confirmLeaveIfUnsaved())) {
       return;
     }
+    setMobileNavOpen(false);
     await onLogout();
   };
 
@@ -175,72 +224,153 @@ export function DashboardShell({
     }
 
     return (
-      <section className="card">
-        <h1>ยินดีต้อนรับ, {account.fullName}</h1>
-        <p className="subtitle">
-          สิทธิ์การใช้งานปัจจุบัน: {roleLabel} (@{account.username})
-        </p>
-      </section>
+      <HomeOverviewView
+        api={api}
+        token={token}
+        account={account}
+        schoolProfile={schoolProfile}
+        onNavigate={(section) => void navigateTo(section)}
+      />
     );
   };
 
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <div className="brand">
-          <SchoolLogoImg
-            logoDataUrl={schoolProfile.logoDataUrl}
-            className="school-logo-sm"
-          />
-          <div>
-            <strong>ระบบส่งผลคะแนน</strong>
-            {schoolProfile.schoolName && (
-              <div className="topbar-school-name">{schoolProfile.schoolName}</div>
-            )}
-          </div>
-        </div>
-        <div className="account-controls">
-          <span className="badge">{roleLabel}</span>
-          <span>{account.fullName}</span>
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() =>
-              void navigateTo(
-                activeSection === 'password' ? 'home' : 'password',
-              )
-            }
-          >
-            เปลี่ยนรหัสผ่าน
-          </button>
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => void handleLogoutClick()}
-          >
-            ออกจากระบบ
-          </button>
-        </div>
-      </header>
+      {mobileNavOpen && (
+        <div
+          className="sidebar-backdrop"
+          aria-hidden="true"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
 
-      <div className="workspace">
-        <nav aria-label="เมนูหลัก" className="sidebar">
-          <ul className="nav-list">
-            {navItems.map((item) => (
-              <li key={item.id}>
+      <aside
+        id="app-sidebar"
+        className={mobileNavOpen ? 'app-sidebar app-sidebar-open' : 'app-sidebar'}
+      >
+        <div className="sidebar-brand">
+          <div className="sidebar-brand-main">
+            <div className="brand-logo-wrap">
+              <button
+                type="button"
+                className="brand-logo-box bg-gradient-flow"
+                onClick={() => void navigateTo('home')}
+                aria-label="กลับหน้าภาพรวมระบบ"
+              >
+                {schoolProfile.logoDataUrl ? (
+                  <SchoolLogoImg
+                    logoDataUrl={schoolProfile.logoDataUrl}
+                    className="brand-logo-img"
+                  />
+                ) : (
+                  <GraduationCapIcon />
+                )}
+              </button>
+              {account.role === 'admin' && (
                 <button
                   type="button"
-                  className={
-                    activeSection === item.id ? 'nav-item nav-item-active' : 'nav-item'
-                  }
-                  onClick={() => void navigateTo(item.id)}
+                  className="brand-camera-btn"
+                  title="เปลี่ยนโลโก้โรงเรียน"
+                  aria-label="เปลี่ยนโลโก้โรงเรียน"
+                  onClick={() => void navigateTo('school')}
                 >
-                  {item.label}
+                  <CameraIcon className="ui-icon-xs" />
                 </button>
-              </li>
-            ))}
+              )}
+            </div>
+            <div className="brand-text">
+              <div className="brand-title-row">
+                <strong className="brand-title text-gradient-flow">
+                  SCORE FLOW
+                </strong>
+                <span className="brand-version">v2.0</span>
+              </div>
+              <div className="sidebar-school-sub">
+                {schoolProfile.schoolName || 'ระบบส่งผลคะแนน'}
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="sidebar-close-btn"
+            aria-label="ปิดเมนู"
+            onClick={() => setMobileNavOpen(false)}
+          >
+            <CloseIcon />
+          </button>
+        </div>
+
+        <nav aria-label="เมนูหลัก" className="sidebar-nav">
+          <p className="sidebar-section-label">เมนูหลัก</p>
+          <ul className="nav-list">
+            {navItems.map((item) => {
+              const Icon = item.Icon;
+              const isActive = activeSection === item.id;
+              return (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    className={isActive ? 'nav-item nav-item-active' : 'nav-item'}
+                    onClick={() => void navigateTo(item.id)}
+                  >
+                    <Icon className={`ui-icon ${item.iconClass}`} />
+                    <span>{item.label}</span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </nav>
+
+        <div className="sidebar-footer">
+          <div className="sidebar-footer-caption">ระบบส่งผลคะแนนวิชาการ</div>
+        </div>
+      </aside>
+
+      <div className="app-main-wrapper">
+        <header className="app-topbar">
+          <div className="topbar-left">
+            <button
+              type="button"
+              className="menu-toggle-btn"
+              aria-label="เปิดเมนู"
+              aria-expanded={mobileNavOpen}
+              aria-controls="app-sidebar"
+              onClick={() => setMobileNavOpen((prev) => !prev)}
+            >
+              <MenuIcon />
+            </button>
+            <div className="topbar-title-group">
+              <span className="topbar-page-title">{currentSectionLabel}</span>
+            </div>
+          </div>
+
+          <div className="account-controls">
+            <span className="badge badge-role">{roleLabel}</span>
+            <span className="account-name">{account.fullName}</span>
+            <button
+              type="button"
+              className="btn-secondary btn-compact"
+              onClick={() =>
+                void navigateTo(
+                  activeSection === 'password' ? 'home' : 'password',
+                )
+              }
+            >
+              <KeyIcon className="ui-icon-sm" />
+              <span>เปลี่ยนรหัสผ่าน</span>
+            </button>
+            <button
+              type="button"
+              className="btn-secondary btn-compact"
+              onClick={() => void handleLogoutClick()}
+            >
+              <LogoutIcon className="ui-icon-sm" />
+              <span>ออกจากระบบ</span>
+            </button>
+          </div>
+        </header>
 
         <main className="content">{renderContent()}</main>
       </div>

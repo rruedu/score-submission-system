@@ -1,7 +1,7 @@
 import Swal from 'sweetalert2';
 import { getErrorMessage } from '../app/errors.js';
 
-const PURPLE_PRIMARY = '#7c3aed';
+const PURPLE_PRIMARY = '#9333ea';
 const NEUTRAL_CANCEL = '#64748b';
 
 let activePopupId = 0;
