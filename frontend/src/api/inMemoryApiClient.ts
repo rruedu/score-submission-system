@@ -6,6 +6,8 @@ import {
   type AccountRole,
   type ApiClient,
   type AuthenticatedAccount,
+  type RoomOption,
+  type StudentRecord,
   type TeacherAccountSummary,
 } from '@shared/index.js';
 
@@ -45,6 +47,7 @@ export function createInMemoryApiClient(
 
   const sessions = new Map<string, { username: string; expiresAtMs: number }>();
   const terms: AcademicTerm[] = [];
+  const students: StudentRecord[] = [];
   let idCounter = 0;
   const nextId = (prefix: string) => {
     idCounter += 1;
@@ -331,6 +334,131 @@ export function createInMemoryApiClient(
         control.updatedAt = nowIso();
       }
       return structuredClone(target);
+    },
+
+    async listStudents(input) {
+      requireAdmin(input.token);
+      return students
+        .filter(
+          (s) =>
+            s.termId === input.termId &&
+            (!input.gradeLevel || s.gradeLevel === input.gradeLevel) &&
+            (!input.room || s.room === input.room),
+        )
+        .map((s) => ({ ...s }))
+        .sort(
+          (a, b) =>
+            a.gradeLevel.localeCompare(b.gradeLevel, 'th') ||
+            a.room.localeCompare(b.room, 'th', { numeric: true }) ||
+            a.seatNumber - b.seatNumber,
+        );
+    },
+
+    async listAvailableRooms(token, termId) {
+      requireAccountByToken(token);
+      const map = new Map<string, RoomOption>();
+      for (const s of students) {
+        if (s.termId !== termId) {
+          continue;
+        }
+        const key = `${s.gradeLevel}::${s.room}`;
+        const entry = map.get(key) ?? {
+          gradeLevel: s.gradeLevel,
+          room: s.room,
+          activeStudentCount: 0,
+        };
+        if (s.status === 'active') {
+          entry.activeStudentCount += 1;
+        }
+        map.set(key, entry);
+      }
+      return [...map.values()].sort(
+        (a, b) =>
+          a.gradeLevel.localeCompare(b.gradeLevel, 'th') ||
+          a.room.localeCompare(b.room, 'th', { numeric: true }),
+      );
+    },
+
+    async upsertStudent(input) {
+      requireAdmin(input.token);
+      const studentCode = input.studentCode.trim();
+      const fullName = input.fullName.trim();
+      const gradeLevel = input.gradeLevel.trim();
+      const room = input.room.trim();
+      if (!studentCode || !fullName || !gradeLevel || !room) {
+        throw new ApiError('VALIDATION_ERROR', 'ข้อมูลนักเรียนไม่ครบถ้วน');
+      }
+      const dup = students.some(
+        (s) =>
+          s.termId === input.termId &&
+          s.studentCode === studentCode &&
+          s.id !== input.studentId,
+      );
+      if (dup) {
+        throw new ApiError('CONFLICT', `รหัสนักเรียน "${studentCode}" ซ้ำในภาคเรียนนี้`);
+      }
+
+      if (input.studentId) {
+        const target = students.find((s) => s.id === input.studentId);
+        if (!target) {
+          throw new ApiError('NOT_FOUND', 'ไม่พบข้อมูลนักเรียน');
+        }
+        target.studentCode = studentCode;
+        target.fullName = fullName;
+        target.gradeLevel = gradeLevel;
+        target.room = room;
+        target.seatNumber = input.seatNumber;
+        target.status = input.status;
+        return { ...target };
+      }
+
+      const created: StudentRecord = {
+        id: nextId('student'),
+        termId: input.termId,
+        studentCode,
+        fullName,
+        gradeLevel,
+        room,
+        seatNumber: input.seatNumber,
+        status: input.status,
+      };
+      students.push(created);
+      return { ...created };
+    },
+
+    async bulkImportStudents(input) {
+      requireAdmin(input.token);
+      const existing = new Set(
+        students
+          .filter((s) => s.termId === input.termId)
+          .map((s) => s.studentCode),
+      );
+      const seen = new Set<string>();
+      const prepared: StudentRecord[] = input.rows.map((row) => {
+        const studentCode = row.studentCode.trim();
+        const fullName = row.fullName.trim();
+        const gradeLevel = row.gradeLevel.trim();
+        const room = row.room.trim();
+        if (!studentCode || !fullName || !gradeLevel || !room) {
+          throw new ApiError('VALIDATION_ERROR', 'ข้อมูลนักเรียนในไฟล์ไม่ครบถ้วน');
+        }
+        if (existing.has(studentCode) || seen.has(studentCode)) {
+          throw new ApiError('CONFLICT', `รหัสนักเรียน "${studentCode}" ซ้ำ`);
+        }
+        seen.add(studentCode);
+        return {
+          id: nextId('student'),
+          termId: input.termId,
+          studentCode,
+          fullName,
+          gradeLevel,
+          room,
+          seatNumber: row.seatNumber,
+          status: row.status === 'withdrawn' ? 'withdrawn' : 'active',
+        };
+      });
+      students.push(...prepared);
+      return { importedCount: prepared.length };
     },
   };
 }

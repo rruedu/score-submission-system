@@ -2,6 +2,7 @@ import { createAuthService } from './authService.js';
 import type { ServiceContext } from './context.js';
 import type { Clock, CryptoProvider } from './ports.js';
 import type { SheetStore } from './sheetStore.js';
+import { createStudentRosterService } from './studentRosterService.js';
 import { createTeacherAccountService } from './teacherAccountService.js';
 import { createTermPeriodService } from './termPeriodService.js';
 
@@ -17,6 +18,7 @@ export function createBackend(
     ...createAuthService(ctx),
     ...createTeacherAccountService(ctx),
     ...createTermPeriodService(ctx),
+    ...createStudentRosterService(ctx),
   };
 }
 

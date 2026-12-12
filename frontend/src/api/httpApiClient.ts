@@ -6,6 +6,8 @@ import {
   type AuthenticatedAccount,
   type BulkImportResult,
   type LoginResult,
+  type RoomOption,
+  type StudentRecord,
   type TeacherAccountSummary,
 } from '@shared/index.js';
 
@@ -80,6 +82,19 @@ export function createHttpApiClient(
     },
     setGradingPeriodStatus(input) {
       return invoke<AcademicTerm>('setGradingPeriodStatus', { ...input });
+    },
+
+    listStudents(input) {
+      return invoke<StudentRecord[]>('listStudents', { ...input });
+    },
+    listAvailableRooms(token, termId) {
+      return invoke<RoomOption[]>('listAvailableRooms', { token, termId });
+    },
+    upsertStudent(input) {
+      return invoke<StudentRecord>('upsertStudent', { ...input });
+    },
+    bulkImportStudents(input) {
+      return invoke<BulkImportResult>('bulkImportStudents', { ...input });
     },
   };
 }

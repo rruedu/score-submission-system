@@ -77,6 +77,34 @@ export interface AcademicTerm {
   periodControls: PeriodControl[];
 }
 
+export type StudentStatus = 'active' | 'withdrawn';
+
+export interface StudentRecord {
+  id: string;
+  termId: string;
+  studentCode: string;
+  fullName: string;
+  gradeLevel: string;
+  room: string;
+  seatNumber: number;
+  status: StudentStatus;
+}
+
+export interface RoomOption {
+  gradeLevel: string;
+  room: string;
+  activeStudentCount: number;
+}
+
+export interface BulkStudentRowInput {
+  studentCode: string;
+  fullName: string;
+  gradeLevel: string;
+  room: string;
+  seatNumber: number;
+  status?: StudentStatus;
+}
+
 export type ApiErrorCode =
   | 'UNAUTHORIZED'
   | 'FORBIDDEN'

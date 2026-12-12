@@ -3,6 +3,7 @@ import {
   type ApiResponse,
   type GradingPeriodKey,
   type GradingPeriodStatus,
+  type StudentStatus,
 } from '@shared/index.js';
 import type { Backend } from './backend.js';
 
@@ -130,6 +131,60 @@ export function handleAction(
             termId: requireString(payload, 'termId'),
             periodKey: requireString(payload, 'periodKey') as GradingPeriodKey,
             status: requireString(payload, 'status') as GradingPeriodStatus,
+          }),
+        };
+
+      case 'listStudents':
+        return {
+          ok: true,
+          data: backend.listStudents({
+            token: requireString(payload, 'token'),
+            termId: requireString(payload, 'termId'),
+            gradeLevel:
+              typeof payload.gradeLevel === 'string'
+                ? payload.gradeLevel
+                : undefined,
+            room: typeof payload.room === 'string' ? payload.room : undefined,
+          }),
+        };
+      case 'listAvailableRooms':
+        return {
+          ok: true,
+          data: backend.listAvailableRooms(
+            requireString(payload, 'token'),
+            requireString(payload, 'termId'),
+          ),
+        };
+      case 'upsertStudent':
+        return {
+          ok: true,
+          data: backend.upsertStudent({
+            token: requireString(payload, 'token'),
+            studentId:
+              typeof payload.studentId === 'string'
+                ? payload.studentId
+                : undefined,
+            termId: requireString(payload, 'termId'),
+            studentCode: requireString(payload, 'studentCode'),
+            fullName: requireString(payload, 'fullName'),
+            gradeLevel: requireString(payload, 'gradeLevel'),
+            room: requireString(payload, 'room'),
+            seatNumber: Number(payload.seatNumber),
+            status: (payload.status === 'withdrawn'
+              ? 'withdrawn'
+              : 'active') as StudentStatus,
+          }),
+        };
+      case 'bulkImportStudents':
+        if (!Array.isArray(payload.rows)) {
+          throw new ApiError('VALIDATION_ERROR', 'Missing or invalid field: rows');
+        }
+        return {
+          ok: true,
+          data: backend.bulkImportStudents({
+            token: requireString(payload, 'token'),
+            termId: requireString(payload, 'termId'),
+            rows: payload.rows,
           }),
         };
 

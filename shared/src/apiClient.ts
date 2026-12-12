@@ -3,10 +3,14 @@ import type {
   AccountStatus,
   AuthenticatedAccount,
   BulkImportResult,
+  BulkStudentRowInput,
   BulkTeacherRowInput,
   GradingPeriodKey,
   GradingPeriodStatus,
   LoginResult,
+  RoomOption,
+  StudentRecord,
+  StudentStatus,
   TeacherAccountSummary,
 } from './types.js';
 
@@ -66,6 +70,31 @@ export interface SetGradingPeriodStatusInput {
   status: GradingPeriodStatus;
 }
 
+export interface ListStudentsInput {
+  token: string;
+  termId: string;
+  gradeLevel?: string;
+  room?: string;
+}
+
+export interface UpsertStudentInput {
+  token: string;
+  studentId?: string;
+  termId: string;
+  studentCode: string;
+  fullName: string;
+  gradeLevel: string;
+  room: string;
+  seatNumber: number;
+  status: StudentStatus;
+}
+
+export interface BulkImportStudentsInput {
+  token: string;
+  termId: string;
+  rows: readonly BulkStudentRowInput[];
+}
+
 export interface ApiClient {
   login(input: LoginInput): Promise<LoginResult>;
   getSession(token: string): Promise<AuthenticatedAccount>;
@@ -82,4 +111,9 @@ export interface ApiClient {
   createTerm(input: CreateTermInput): Promise<AcademicTerm>;
   setActiveTerm(input: SetActiveTermInput): Promise<AcademicTerm>;
   setGradingPeriodStatus(input: SetGradingPeriodStatusInput): Promise<AcademicTerm>;
+
+  listStudents(input: ListStudentsInput): Promise<StudentRecord[]>;
+  listAvailableRooms(token: string, termId: string): Promise<RoomOption[]>;
+  upsertStudent(input: UpsertStudentInput): Promise<StudentRecord>;
+  bulkImportStudents(input: BulkImportStudentsInput): Promise<BulkImportResult>;
 }
