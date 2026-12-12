@@ -4,7 +4,7 @@ import type {
   AuthenticatedAccount,
   SchoolProfile,
 } from '@shared/index.js';
-import { withLoadingPopup } from '../utils/popup.js';
+import { showSuccessToast, withLoadingPopup } from '../utils/popup.js';
 import { DashboardShell } from './DashboardShell.js';
 import { LoginPage } from './LoginPage.js';
 
@@ -82,14 +82,23 @@ export function App({ api }: AppProps) {
     );
     window.localStorage.setItem(SESSION_TOKEN_KEY, result.token);
     setSession({ token: result.token, account: result.account });
+    showSuccessToast('เข้าสู่ระบบเรียบร้อยแล้ว');
   };
 
   const handleLogout = async () => {
-    if (session) {
-      await api.logout(session.token);
+    try {
+      if (session) {
+        await withLoadingPopup('กำลังออกจากระบบ...', () =>
+          api.logout(session.token),
+        );
+      }
+    } catch {
+      // Always clear local session even if backend session expired or network failed
+    } finally {
+      window.localStorage.removeItem(SESSION_TOKEN_KEY);
+      setSession(null);
     }
-    window.localStorage.removeItem(SESSION_TOKEN_KEY);
-    setSession(null);
+    showSuccessToast('ออกจากระบบเรียบร้อยแล้ว');
   };
 
   const handleChangePassword = async (

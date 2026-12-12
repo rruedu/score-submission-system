@@ -70,11 +70,24 @@ describe('EDU FLOW-inspired Shell, Home Overview, and Paper-Canvas Preview', () 
     await user.keyboard('{Escape}');
     expect(menuBtn).toHaveAttribute('aria-expanded', 'false');
 
-    // Logout -> Teacher login
+    // Logout -> cancelling keeps Admin logged in, confirming logs out with toast
     await user.click(screen.getByRole('button', { name: 'ออกจากระบบ' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent(
+      'ต้องการออกจากระบบใช่หรือไม่?',
+    );
+    await user.click(screen.getByRole('button', { name: 'ยกเลิก' }));
+    expect(screen.getByRole('heading', { name: 'ตั้งค่าโรงเรียน' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'ออกจากระบบ' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'ยืนยันออกจากระบบ' }),
+    );
+    expect(await screen.findByText('ออกจากระบบเรียบร้อยแล้ว')).toBeInTheDocument();
+
     await user.type(await screen.findByLabelText('ชื่อผู้ใช้'), 'teacher1');
     await user.type(screen.getByLabelText('รหัสผ่าน'), 'Teacher123!');
     await user.click(screen.getByRole('button', { name: 'เข้าสู่ระบบ' }));
+    expect(await screen.findByText('เข้าสู่ระบบเรียบร้อยแล้ว')).toBeInTheDocument();
 
     // Teacher sees Open period (pre_midterm), NEVER sees Hidden periods (midterm/post_midterm/final)
     expect(await screen.findByText('ก่อนกลางภาค')).toBeInTheDocument();
@@ -90,5 +103,41 @@ describe('EDU FLOW-inspired Shell, Home Overview, and Paper-Canvas Preview', () 
     expect(
       await screen.findByRole('heading', { name: 'รายวิชาที่สอน' }),
     ).toBeInTheDocument();
+  });
+
+  it('clears local session and still shows logout toast if backend logout request fails', async () => {
+    const user = userEvent.setup();
+    const baseApi = createInMemoryApiClient([
+      {
+        id: 'u-teacher',
+        username: 'teacher1',
+        password: 'Teacher123!',
+        fullName: 'ครูสมศรี',
+        role: 'teacher',
+      },
+    ]);
+    const flakyLogoutApi = {
+      ...baseApi,
+      async logout() {
+        throw new Error('Network offline');
+      },
+    };
+
+    render(<App api={flakyLogoutApi} />);
+    await user.type(screen.getByLabelText('ชื่อผู้ใช้'), 'teacher1');
+    await user.type(screen.getByLabelText('รหัสผ่าน'), 'Teacher123!');
+    await user.click(screen.getByRole('button', { name: 'เข้าสู่ระบบ' }));
+    expect(await screen.findByText('ครูสมศรี')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'ออกจากระบบ' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'ยืนยันออกจากระบบ' }),
+    );
+
+    expect(await screen.findByText('ออกจากระบบเรียบร้อยแล้ว')).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: 'เข้าสู่ระบบ' }),
+    ).toBeInTheDocument();
+    expect(window.localStorage.getItem('score_system_session_token')).toBeNull();
   });
 });

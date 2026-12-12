@@ -48,6 +48,10 @@ describe('Authentication and role navigation UI', () => {
     expect(screen.getByText('จัดการบัญชีครู')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'ออกจากระบบ' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'ยืนยันออกจากระบบ' }),
+    );
+    expect(await screen.findByText('ออกจากระบบเรียบร้อยแล้ว')).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'เข้าสู่ระบบ' })).toBeInTheDocument();
 
     await user.type(screen.getByLabelText('ชื่อผู้ใช้'), 'teacher1');
@@ -160,6 +164,9 @@ describe('Authentication and role navigation UI', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'ออกจากระบบ' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'ยืนยันออกจากระบบ' }),
+    );
     await user.type(await screen.findByLabelText('ชื่อผู้ใช้'), 'teacher1');
     await user.type(screen.getByLabelText('รหัสผ่าน'), 'UpdatedPass999!');
     await user.click(screen.getByRole('button', { name: 'เข้าสู่ระบบ' }));

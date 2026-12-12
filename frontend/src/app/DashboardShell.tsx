@@ -137,7 +137,15 @@ export function DashboardShell({
   };
 
   const handleLogoutClick = async () => {
-    if (!(await confirmLeaveIfUnsaved())) {
+    const hasUnsaved = activeSection === 'scores' && hasUnsavedGridChanges;
+    const confirmed = await confirmDialog(
+      'ต้องการออกจากระบบใช่หรือไม่?',
+      hasUnsaved
+        ? 'มีการแก้ไขคะแนนที่ยังไม่บันทึก หากออกจากระบบข้อมูลที่ยังไม่บันทึกจะหายไป'
+        : undefined,
+      'ยืนยันออกจากระบบ',
+    );
+    if (!confirmed) {
       return;
     }
     setMobileNavOpen(false);

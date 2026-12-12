@@ -92,8 +92,12 @@ describe('School Profile Logo, Placement, and SweetAlert2 Popups', () => {
     expect(screen.getAllByAltText('โลโก้โรงเรียน').length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText('โรงเรียนรัฐราษฎร์อุปถัมภ์').length).toBeGreaterThanOrEqual(1);
 
-    // Logout -> LoginPage shows School Profile before login
+    // Logout -> Confirm SweetAlert -> LoginPage shows School Profile before login
     await user.click(screen.getByRole('button', { name: 'ออกจากระบบ' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'ยืนยันออกจากระบบ' }),
+    );
+    expect(await screen.findByText('ออกจากระบบเรียบร้อยแล้ว')).toBeInTheDocument();
     expect(await screen.findByAltText('โลโก้โรงเรียน')).toBeInTheDocument();
     expect(screen.getByText('โรงเรียนรัฐราษฎร์อุปถัมภ์')).toBeInTheDocument();
 
