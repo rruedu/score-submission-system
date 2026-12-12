@@ -1,11 +1,17 @@
 import {
+  AUTH_LIMITS,
   ApiError,
-  type AuthenticatedUser,
+  type AccountRole,
+  type AuthenticatedAccount,
   type LoginResult,
-  type UserRole,
 } from '@shared/index.js';
 import type { Clock, CryptoProvider } from './ports.js';
-import { SHEET_HEADERS, type SheetName, type SheetRow, type SheetStore } from './sheetStore.js';
+import {
+  SHEET_HEADERS,
+  type SheetName,
+  type SheetRow,
+  type SheetStore,
+} from './sheetStore.js';
 
 export interface SetupWorkbookInput {
   initialAdminUsername: string;
@@ -20,7 +26,7 @@ export interface SetupWorkbookResult {
 export interface Backend {
   setupWorkbook(input: SetupWorkbookInput): SetupWorkbookResult;
   login(input: { username: string; password: string }): LoginResult;
-  getSession(token: string): AuthenticatedUser;
+  getSession(token: string): AuthenticatedAccount;
   logout(token: string): void;
   changePassword(input: {
     token: string;
@@ -28,9 +34,6 @@ export interface Backend {
     newPassword: string;
   }): void;
 }
-
-const SESSION_DURATION_MS = 12 * 60 * 60 * 1000;
-const MIN_PASSWORD_LENGTH = 6;
 
 export function createBackend(
   store: SheetStore,
@@ -40,11 +43,11 @@ export function createBackend(
   const hashPassword = (salt: string, password: string): string =>
     crypto.sha256Hex(`${salt}:${password}`);
 
-  const toAuthenticatedUser = (row: SheetRow): AuthenticatedUser => ({
+  const toAuthenticatedAccount = (row: SheetRow): AuthenticatedAccount => ({
     id: row.user_id ?? '',
     username: row.username ?? '',
     fullName: row.full_name ?? '',
-    role: (row.role as UserRole) || 'teacher',
+    role: row.role === 'admin' ? 'admin' : ('teacher' satisfies AccountRole),
   });
 
   const requireAuthenticatedRow = (token: string): SheetRow => {
@@ -69,18 +72,18 @@ export function createBackend(
       throw new ApiError('UNAUTHORIZED', 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
     }
 
-    const userRow = store
+    const accountRow = store
       .getRows('Users')
       .find((row) => row.user_id === sessionRow.user_id);
 
-    if (!userRow) {
-      throw new ApiError('UNAUTHORIZED', 'ไม่พบข้อมูลบัญชีผู้ใช้');
+    if (!accountRow) {
+      throw new ApiError('UNAUTHORIZED', 'ไม่พบข้อมูลบัญชี');
     }
-    if (userRow.status !== 'active') {
+    if (accountRow.status !== 'active') {
       throw new ApiError('ACCOUNT_DISABLED', 'บัญชีนี้ถูกปิดการใช้งาน');
     }
 
-    return userRow;
+    return accountRow;
   };
 
   return {
@@ -122,30 +125,32 @@ export function createBackend(
     login(input) {
       return store.withLock(() => {
         const username = input.username.trim();
-        const userRow = store
+        const accountRow = store
           .getRows('Users')
           .find((row) => row.username === username);
 
-        if (!userRow) {
+        if (!accountRow) {
           throw new ApiError('INVALID_CREDENTIALS', 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
         }
-        if (userRow.status !== 'active') {
+
+        const expectedHash = hashPassword(accountRow.salt ?? '', input.password);
+        if (expectedHash !== accountRow.password_hash) {
+          throw new ApiError('INVALID_CREDENTIALS', 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
+        }
+        if (accountRow.status !== 'active') {
           throw new ApiError('ACCOUNT_DISABLED', 'บัญชีนี้ถูกปิดการใช้งาน');
         }
 
-        const expectedHash = hashPassword(userRow.salt ?? '', input.password);
-        if (expectedHash !== userRow.password_hash) {
-          throw new ApiError('INVALID_CREDENTIALS', 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
-        }
-
         const now = clock.now();
-        const expiresAt = new Date(now.getTime() + SESSION_DURATION_MS).toISOString();
+        const expiresAt = new Date(
+          now.getTime() + AUTH_LIMITS.SESSION_DURATION_MS,
+        ).toISOString();
         const rawToken = crypto.randomHex(32);
 
         store.appendRows('Sessions', [
           {
             token_hash: crypto.sha256Hex(rawToken),
-            user_id: userRow.user_id ?? '',
+            user_id: accountRow.user_id ?? '',
             expires_at: expiresAt,
             created_at: now.toISOString(),
           },
@@ -154,13 +159,15 @@ export function createBackend(
         return {
           token: rawToken,
           expiresAt,
-          user: toAuthenticatedUser(userRow),
+          account: toAuthenticatedAccount(accountRow),
         };
       });
     },
 
     getSession(token) {
-      return store.withLock(() => toAuthenticatedUser(requireAuthenticatedRow(token)));
+      return store.withLock(() =>
+        toAuthenticatedAccount(requireAuthenticatedRow(token)),
+      );
     },
 
     logout(token) {
@@ -176,15 +183,18 @@ export function createBackend(
 
     changePassword(input) {
       store.withLock(() => {
-        const userRow = requireAuthenticatedRow(input.token);
-        const currentHash = hashPassword(userRow.salt ?? '', input.currentPassword);
-        if (currentHash !== userRow.password_hash) {
+        const accountRow = requireAuthenticatedRow(input.token);
+        const currentHash = hashPassword(
+          accountRow.salt ?? '',
+          input.currentPassword,
+        );
+        if (currentHash !== accountRow.password_hash) {
           throw new ApiError('INVALID_CREDENTIALS', 'รหัสผ่านปัจจุบันไม่ถูกต้อง');
         }
-        if (input.newPassword.length < MIN_PASSWORD_LENGTH) {
+        if (input.newPassword.length < AUTH_LIMITS.MIN_PASSWORD_LENGTH) {
           throw new ApiError(
             'VALIDATION_ERROR',
-            `รหัสผ่านใหม่ต้องมีอย่างน้อย ${MIN_PASSWORD_LENGTH} ตัวอักษร`,
+            `รหัสผ่านใหม่ต้องมีอย่างน้อย ${AUTH_LIMITS.MIN_PASSWORD_LENGTH} ตัวอักษร`,
           );
         }
 
@@ -194,7 +204,7 @@ export function createBackend(
 
         store.updateRows(
           'Users',
-          (row) => row.user_id === userRow.user_id,
+          (row) => row.user_id === accountRow.user_id,
           (row) => ({
             ...row,
             salt: nextSalt,
@@ -206,10 +216,10 @@ export function createBackend(
         store.appendRows('AuditLogs', [
           {
             log_id: crypto.randomId(),
-            actor_user_id: userRow.user_id ?? '',
+            actor_user_id: accountRow.user_id ?? '',
             action_type: 'CHANGE_PASSWORD',
-            target_entity_id: userRow.user_id ?? '',
-            summary_json: JSON.stringify({ username: userRow.username }),
+            target_entity_id: accountRow.user_id ?? '',
+            summary_json: JSON.stringify({ username: accountRow.username }),
             created_at: nowIso,
           },
         ]);

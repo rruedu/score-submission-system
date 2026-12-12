@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { ApiError } from '@shared/index.js';
+import { getErrorMessage } from './errors.js';
 
 interface LoginPageProps {
   onLogin: (username: string, password: string) => Promise<void>;
@@ -18,11 +18,9 @@ export function LoginPage({ onLogin }: LoginPageProps) {
     try {
       await onLogin(username, password);
     } catch (error) {
-      if (error instanceof ApiError) {
-        setErrorMessage(error.message);
-      } else {
-        setErrorMessage('ไม่สามารถเชื่อมต่อระบบได้ กรุณาลองใหม่');
-      }
+      setErrorMessage(
+        getErrorMessage(error, 'ไม่สามารถเชื่อมต่อระบบได้ กรุณาลองใหม่'),
+      );
     } finally {
       setSubmitting(false);
     }

@@ -1,16 +1,21 @@
-export type UserRole = 'admin' | 'teacher';
+export type AccountRole = 'admin' | 'teacher';
 
-export interface AuthenticatedUser {
+export const AUTH_LIMITS = {
+  SESSION_DURATION_MS: 12 * 60 * 60 * 1000,
+  MIN_PASSWORD_LENGTH: 6,
+} as const;
+
+export interface AuthenticatedAccount {
   id: string;
   username: string;
   fullName: string;
-  role: UserRole;
+  role: AccountRole;
 }
 
 export interface LoginResult {
   token: string;
   expiresAt: string;
-  user: AuthenticatedUser;
+  account: AuthenticatedAccount;
 }
 
 export type ApiErrorCode =

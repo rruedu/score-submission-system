@@ -44,6 +44,9 @@ export function createGasSheetStore(spreadsheetId: string): SheetStore {
     return { headers, rows };
   };
 
+  const serializeRows = (headers: readonly string[], rows: readonly SheetRow[]) =>
+    rows.map((row) => headers.map((header) => String(row[header] ?? '')));
+
   const rewriteDataRows = (
     sheet: GoogleAppsScript.Spreadsheet.Sheet,
     headers: string[],
@@ -56,9 +59,7 @@ export function createGasSheetStore(spreadsheetId: string): SheetStore {
     if (rows.length === 0 || headers.length === 0) {
       return;
     }
-    const matrix = rows.map((row) =>
-      headers.map((header) => String(row[header] ?? '')),
-    );
+    const matrix = serializeRows(headers, rows);
     const range = sheet.getRange(2, 1, matrix.length, headers.length);
     range.setNumberFormat('@');
     range.setValues(matrix);
@@ -106,9 +107,7 @@ export function createGasSheetStore(spreadsheetId: string): SheetStore {
       const sheet = getRequiredSheet(name);
       const { headers } = readHeadersAndRows(sheet);
       const startRow = Math.max(sheet.getLastRow(), 1) + 1;
-      const matrix = rows.map((row) =>
-        headers.map((header) => String(row[header] ?? '')),
-      );
+      const matrix = serializeRows(headers, rows);
       const range = sheet.getRange(startRow, 1, matrix.length, headers.length);
       range.setNumberFormat('@');
       range.setValues(matrix);

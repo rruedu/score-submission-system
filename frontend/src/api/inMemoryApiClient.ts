@@ -1,8 +1,9 @@
 import {
+  AUTH_LIMITS,
   ApiError,
+  type AccountRole,
   type ApiClient,
-  type AuthenticatedUser,
-  type UserRole,
+  type AuthenticatedAccount,
 } from '@shared/index.js';
 
 export interface SeedAccount {
@@ -10,13 +11,19 @@ export interface SeedAccount {
   username: string;
   password: string;
   fullName: string;
-  role: UserRole;
+  role: AccountRole;
   active?: boolean;
+}
+
+export interface InMemoryApiOptions {
+  now?: () => number;
 }
 
 export function createInMemoryApiClient(
   seedAccounts: readonly SeedAccount[] = [],
+  options: InMemoryApiOptions = {},
 ): ApiClient {
+  const now = options.now ?? (() => Date.now());
   const accounts = new Map<string, SeedAccount & { active: boolean }>();
   for (const account of seedAccounts) {
     accounts.set(account.username, {
@@ -25,17 +32,22 @@ export function createInMemoryApiClient(
     });
   }
 
-  const sessions = new Map<string, string>();
+  const sessions = new Map<string, { username: string; expiresAtMs: number }>();
   let tokenCounter = 0;
 
   const requireAccountByToken = (token: string) => {
-    const username = sessions.get(token);
-    if (!username) {
+    const session = sessions.get(token);
+    if (!session) {
       throw new ApiError('UNAUTHORIZED', 'เซสชันไม่ถูกต้องหรือหมดอายุ');
     }
-    const account = accounts.get(username);
+    if (session.expiresAtMs <= now()) {
+      sessions.delete(token);
+      throw new ApiError('UNAUTHORIZED', 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
+    }
+
+    const account = accounts.get(session.username);
     if (!account) {
-      throw new ApiError('UNAUTHORIZED', 'ไม่พบบัญชีผู้ใช้');
+      throw new ApiError('UNAUTHORIZED', 'ไม่พบข้อมูลบัญชี');
     }
     if (!account.active) {
       throw new ApiError('ACCOUNT_DISABLED', 'บัญชีนี้ถูกปิดการใช้งาน');
@@ -43,7 +55,7 @@ export function createInMemoryApiClient(
     return account;
   };
 
-  const toUser = (account: SeedAccount): AuthenticatedUser => ({
+  const toAccount = (account: SeedAccount): AuthenticatedAccount => ({
     id: account.id,
     username: account.username,
     fullName: account.fullName,
@@ -61,16 +73,17 @@ export function createInMemoryApiClient(
       }
       tokenCounter += 1;
       const token = `mem_token_${tokenCounter}`;
-      sessions.set(token, account.username);
+      const expiresAtMs = now() + AUTH_LIMITS.SESSION_DURATION_MS;
+      sessions.set(token, { username: account.username, expiresAtMs });
       return {
         token,
-        expiresAt: new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString(),
-        user: toUser(account),
+        expiresAt: new Date(expiresAtMs).toISOString(),
+        account: toAccount(account),
       };
     },
 
     async getSession(token) {
-      return toUser(requireAccountByToken(token));
+      return toAccount(requireAccountByToken(token));
     },
 
     async logout(token) {
@@ -82,10 +95,10 @@ export function createInMemoryApiClient(
       if (account.password !== input.currentPassword) {
         throw new ApiError('INVALID_CREDENTIALS', 'รหัสผ่านปัจจุบันไม่ถูกต้อง');
       }
-      if (input.newPassword.length < 6) {
+      if (input.newPassword.length < AUTH_LIMITS.MIN_PASSWORD_LENGTH) {
         throw new ApiError(
           'VALIDATION_ERROR',
-          'รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร',
+          `รหัสผ่านใหม่ต้องมีอย่างน้อย ${AUTH_LIMITS.MIN_PASSWORD_LENGTH} ตัวอักษร`,
         );
       }
       account.password = input.newPassword;

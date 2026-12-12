@@ -85,6 +85,34 @@ describe('Authentication and role navigation UI', () => {
     expect(await screen.findByRole('button', { name: 'เข้าสู่ระบบ' })).toBeInTheDocument();
   });
 
+  it('returns to login when an in-memory session expires after reload', async () => {
+    const user = userEvent.setup();
+    let currentMs = Date.parse('2026-12-12T10:00:00.000Z');
+    const api = createInMemoryApiClient(
+      [
+        {
+          id: 'u-teacher',
+          username: 'teacher1',
+          password: 'Teacher123!',
+          fullName: 'ครูสมศรี ใจดี',
+          role: 'teacher',
+        },
+      ],
+      { now: () => currentMs },
+    );
+
+    const firstRender = render(<App api={api} />);
+    await user.type(screen.getByLabelText('ชื่อผู้ใช้'), 'teacher1');
+    await user.type(screen.getByLabelText('รหัสผ่าน'), 'Teacher123!');
+    await user.click(screen.getByRole('button', { name: 'เข้าสู่ระบบ' }));
+    expect(await screen.findByText('ครูสมศรี ใจดี')).toBeInTheDocument();
+    firstRender.unmount();
+
+    currentMs += 13 * 60 * 60 * 1000;
+    render(<App api={api} />);
+    expect(await screen.findByRole('button', { name: 'เข้าสู่ระบบ' })).toBeInTheDocument();
+  });
+
   it('allows an authenticated user to change their password and log in with the new password', async () => {
     const user = userEvent.setup();
     const api = createInMemoryApiClient([

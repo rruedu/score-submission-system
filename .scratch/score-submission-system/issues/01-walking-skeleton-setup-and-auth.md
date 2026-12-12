@@ -4,12 +4,12 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Running the one-time backend setup initializes the spreadsheet tabs (`Users`, `Terms`, `PeriodControls`, `Students`, `TeachingAssignments`, `Scores`, `Sessions`, `AuditLogs`) idempotently with header rows and an initial active Admin account.
-- [ ] Frontend communicates with the GAS Web App using `POST` JSON payloads with `Content-Type: text/plain` (avoiding `OPTIONS` preflight) through the `ApiClient` interface.
-- [ ] Backend services interact with persistence strictly through the `SheetStore` interface backed by `LockService` in the GAS adapter.
-- [ ] An Admin or Teacher can log in with username and password, receive an expiring session token, stay authenticated across page reloads until logout/expiry, and see role-appropriate landing navigation (`Admin` vs `Teacher`).
-- [ ] Disabled accounts, wrong credentials, and expired or invalid session tokens are rejected by backend endpoints without leaking sensitive details.
-- [ ] An authenticated Admin or Teacher can change their own password (verifying current password), and subsequent logins require the new password.
-- [ ] Automated Vitest tests cover both backend auth/setup behavior via in-memory `SheetStore` and frontend login/logout/password-change flows via in-memory `ApiClient`.
+- [x] Running the one-time backend setup initializes the spreadsheet tabs (`Users`, `Terms`, `PeriodControls`, `Students`, `TeachingAssignments`, `Scores`, `Sessions`, `AuditLogs`) idempotently with header rows and an initial active Admin account.
+- [x] Frontend communicates with the GAS Web App using `POST` JSON payloads with `Content-Type: text/plain` (avoiding `OPTIONS` preflight) through the `ApiClient` interface.
+- [x] Backend services interact with persistence strictly through the `SheetStore` interface backed by `LockService` in the GAS adapter.
+- [x] An Admin or Teacher can log in with username and password, receive an expiring session token, stay authenticated across page reloads until logout/expiry, and see role-appropriate landing navigation (`Admin` vs `Teacher`).
+- [x] Disabled accounts, wrong credentials, and expired or invalid session tokens are rejected by backend endpoints without leaking sensitive details.
+- [x] An authenticated Admin or Teacher can change their own password (verifying current password), and subsequent logins require the new password.
+- [x] Automated Vitest tests cover both backend auth/setup behavior via in-memory `SheetStore` and frontend login/logout/password-change flows via in-memory `ApiClient`.

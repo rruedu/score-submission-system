@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { ApiClient, AuthenticatedUser } from '@shared/index.js';
+import type { ApiClient, AuthenticatedAccount } from '@shared/index.js';
 import { DashboardShell } from './DashboardShell.js';
 import { LoginPage } from './LoginPage.js';
 
@@ -12,7 +12,7 @@ interface AppProps {
 export function App({ api }: AppProps) {
   const [session, setSession] = useState<{
     token: string;
-    user: AuthenticatedUser;
+    account: AuthenticatedAccount;
   } | null>(null);
   const [restoring, setRestoring] = useState(() =>
     Boolean(window.localStorage.getItem(SESSION_TOKEN_KEY)),
@@ -28,9 +28,9 @@ export function App({ api }: AppProps) {
     let cancelled = false;
     api
       .getSession(storedToken)
-      .then((user) => {
+      .then((account) => {
         if (!cancelled) {
-          setSession({ token: storedToken, user });
+          setSession({ token: storedToken, account });
         }
       })
       .catch(() => {
@@ -53,7 +53,7 @@ export function App({ api }: AppProps) {
   const handleLogin = async (username: string, password: string) => {
     const result = await api.login({ username, password });
     window.localStorage.setItem(SESSION_TOKEN_KEY, result.token);
-    setSession({ token: result.token, user: result.user });
+    setSession({ token: result.token, account: result.account });
   };
 
   const handleLogout = async () => {
@@ -92,7 +92,7 @@ export function App({ api }: AppProps) {
 
   return (
     <DashboardShell
-      user={session.user}
+      account={session.account}
       onChangePassword={handleChangePassword}
       onLogout={handleLogout}
     />

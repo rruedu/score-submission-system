@@ -13,7 +13,7 @@ describe('createHttpApiClient', () => {
             data: {
               token: 'tok-123',
               expiresAt: '2026-12-13T00:00:00.000Z',
-              user: {
+              account: {
                 id: 'u1',
                 username: 'admin',
                 fullName: 'ฝ่ายวิชาการ',

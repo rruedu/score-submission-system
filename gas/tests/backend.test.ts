@@ -42,13 +42,13 @@ describe('workbook setup and authentication', () => {
       username: 'admin',
       password: 'InitialPassword123!',
     });
-    expect(auth.user.username).toBe('admin');
-    expect(auth.user.fullName).toBe('ฝ่ายวิชาการ');
-    expect(auth.user.role).toBe('admin');
+    expect(auth.account.username).toBe('admin');
+    expect(auth.account.fullName).toBe('ฝ่ายวิชาการ');
+    expect(auth.account.role).toBe('admin');
     expect(auth.token.length).toBeGreaterThan(16);
   });
 
-  it('rejects invalid credentials and disabled accounts on login', () => {
+  it('rejects invalid credentials and disabled accounts on login without leaking status on wrong password', () => {
     const store = createInMemorySheetStore();
     const backend = createBackend(
       store,
@@ -76,6 +76,10 @@ describe('workbook setup and authentication', () => {
     );
 
     expect(() =>
+      backend.login({ username: 'admin', password: 'wrong-password' }),
+    ).toThrowError(expect.objectContaining({ code: 'INVALID_CREDENTIALS' }));
+
+    expect(() =>
       backend.login({ username: 'admin', password: 'InitialPassword123!' }),
     ).toThrowError(expect.objectContaining({ code: 'ACCOUNT_DISABLED' }));
   });
@@ -96,7 +100,7 @@ describe('workbook setup and authentication', () => {
     });
 
     expect(backend.getSession(auth.token)).toEqual({
-      id: auth.user.id,
+      id: auth.account.id,
       username: 'admin',
       fullName: 'ฝ่ายวิชาการ',
       role: 'admin',
@@ -169,7 +173,7 @@ describe('workbook setup and authentication', () => {
       username: 'admin',
       password: 'NewStrongPassword456!',
     });
-    expect(nextAuth.user.username).toBe('admin');
+    expect(nextAuth.account.username).toBe('admin');
   });
 
   it('routes JSON action envelopes and maps ApiError codes without leaking internals', () => {

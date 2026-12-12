@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import type { AuthenticatedUser } from '@shared/index.js';
+import type { AuthenticatedAccount } from '@shared/index.js';
 import { ChangePasswordForm } from './ChangePasswordForm.js';
 
 interface DashboardShellProps {
-  user: AuthenticatedUser;
+  account: AuthenticatedAccount;
   onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   onLogout: () => Promise<void>;
 }
@@ -22,13 +22,13 @@ const TEACHER_NAV = [
 ];
 
 export function DashboardShell({
-  user,
+  account,
   onChangePassword,
   onLogout,
 }: DashboardShellProps) {
   const [showChangePassword, setShowChangePassword] = useState(false);
-  const navItems = user.role === 'admin' ? ADMIN_NAV : TEACHER_NAV;
-  const roleLabel = user.role === 'admin' ? 'แอดมิน' : 'ครู';
+  const navItems = account.role === 'admin' ? ADMIN_NAV : TEACHER_NAV;
+  const roleLabel = account.role === 'admin' ? 'แอดมิน' : 'ครู';
 
   return (
     <div className="app-shell">
@@ -36,9 +36,9 @@ export function DashboardShell({
         <div className="brand">
           <strong>ระบบส่งผลคะแนน</strong>
         </div>
-        <div className="user-controls">
+        <div className="account-controls">
           <span className="badge">{roleLabel}</span>
-          <span>{user.fullName}</span>
+          <span>{account.fullName}</span>
           <button
             type="button"
             className="btn-secondary"
@@ -75,9 +75,9 @@ export function DashboardShell({
             />
           ) : (
             <section className="card">
-              <h1>ยินดีต้อนรับ, {user.fullName}</h1>
+              <h1>ยินดีต้อนรับ, {account.fullName}</h1>
               <p className="subtitle">
-                สิทธิ์การใช้งานปัจจุบัน: {roleLabel} (@{user.username})
+                สิทธิ์การใช้งานปัจจุบัน: {roleLabel} (@{account.username})
               </p>
             </section>
           )}

@@ -1,4 +1,4 @@
-import type { AuthenticatedUser, LoginResult } from './types.js';
+import type { AuthenticatedAccount, LoginResult } from './types.js';
 
 export interface LoginInput {
   username: string;
@@ -13,7 +13,7 @@ export interface ChangePasswordInput {
 
 export interface ApiClient {
   login(input: LoginInput): Promise<LoginResult>;
-  getSession(token: string): Promise<AuthenticatedUser>;
+  getSession(token: string): Promise<AuthenticatedAccount>;
   logout(token: string): Promise<void>;
   changePassword(input: ChangePasswordInput): Promise<void>;
 }

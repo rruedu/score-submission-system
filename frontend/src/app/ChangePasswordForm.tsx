@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { ApiError } from '@shared/index.js';
+import { getErrorMessage } from './errors.js';
 
 interface ChangePasswordFormProps {
   onSubmit: (currentPassword: string, newPassword: string) => Promise<void>;
@@ -35,11 +35,9 @@ export function ChangePasswordForm({
       setNewPassword('');
       setConfirmPassword('');
     } catch (error) {
-      if (error instanceof ApiError) {
-        setErrorMessage(error.message);
-      } else {
-        setErrorMessage('ไม่สามารถเปลี่ยนรหัสผ่านได้ กรุณาลองใหม่');
-      }
+      setErrorMessage(
+        getErrorMessage(error, 'ไม่สามารถเปลี่ยนรหัสผ่านได้ กรุณาลองใหม่'),
+      );
     } finally {
       setSubmitting(false);
     }

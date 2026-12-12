@@ -2,7 +2,7 @@ import {
   ApiError,
   type ApiClient,
   type ApiResponse,
-  type AuthenticatedUser,
+  type AuthenticatedAccount,
   type LoginResult,
 } from '@shared/index.js';
 
@@ -41,7 +41,7 @@ export function createHttpApiClient(
       return invoke<LoginResult>('login', { ...input });
     },
     getSession(token) {
-      return invoke<AuthenticatedUser>('getSession', { token });
+      return invoke<AuthenticatedAccount>('getSession', { token });
     },
     async logout(token) {
       await invoke<null>('logout', { token });
