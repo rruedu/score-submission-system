@@ -45,6 +45,18 @@ export async function withLoadingPopup<T>(
   }
 }
 
+/** Shows blocking SweetAlert2 loading popup only on cold loads or explicit manual refresh. */
+export async function withColdLoadingPopup<T>(
+  shouldShowPopup: boolean,
+  title: string,
+  task: () => Promise<T>,
+): Promise<T> {
+  if (!shouldShowPopup) {
+    return task();
+  }
+  return withLoadingPopup(title, task);
+}
+
 export function showSuccessToast(title: string): void {
   activePopupId += 1;
   void Swal.fire({

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   GRADING_PERIOD_LABELS,
   type ApiClient,
@@ -7,7 +7,10 @@ import {
   type TeachingAssignmentDetail,
   type TeachingAssignmentSummary,
 } from '@shared/index.js';
+import { cacheKeys, peekCached } from '../../api/dataCache.js';
+import { showSuccessToast, withColdLoadingPopup } from '../../utils/popup.js';
 import { sumVisibleScores } from '../../utils/scoreSummary.js';
+import { LoadingCard, RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
 import { getErrorMessage } from '../errors.js';
 import { SchoolBrandBlock, SchoolLogoImg } from '../SchoolBrandHeader.js';
 import { useAcademicTerms } from '../useAcademicTerms.js';
@@ -31,18 +34,48 @@ export function ScoreReportView({
   initialAssignmentId,
   schoolProfile,
 }: ScoreReportViewProps) {
-  const { terms, selectedTermId, setSelectedTermId, termsLoading, termsError } =
-    useAcademicTerms(api, token);
-  const [assignments, setAssignments] = useState<TeachingAssignmentSummary[]>([]);
-  const [selectedAssignmentId, setSelectedAssignmentId] = useState(
-    initialAssignmentId ?? '',
+  const {
+    terms,
+    selectedTermId,
+    setSelectedTermId,
+    termsLoading,
+    termsError,
+    reloadTerms,
+  } = useAcademicTerms(api, token);
+  const initialCachedAssignments = selectedTermId
+    ? peekCached<TeachingAssignmentSummary[]>(
+        api,
+        cacheKeys.assignments(token, selectedTermId),
+      )
+    : undefined;
+  const resolvedInitialAssignmentId =
+    initialAssignmentId || initialCachedAssignments?.[0]?.id || '';
+  const initialCachedDetail = resolvedInitialAssignmentId
+    ? peekCached<TeachingAssignmentDetail>(
+        api,
+        cacheKeys.assignmentDetail(token, resolvedInitialAssignmentId),
+      )
+    : undefined;
+
+  const [assignments, setAssignments] = useState<TeachingAssignmentSummary[]>(
+    () => initialCachedAssignments ?? [],
   );
-  const [detail, setDetail] = useState<TeachingAssignmentDetail | null>(null);
+  const [selectedAssignmentId, setSelectedAssignmentId] = useState(
+    resolvedInitialAssignmentId,
+  );
+  const [detail, setDetail] = useState<TeachingAssignmentDetail | null>(
+    () => initialCachedDetail ?? null,
+  );
   const [mode, setMode] = useState<ReportMode>('class');
   const [selectedPeriodKeys, setSelectedPeriodKeys] = useState<
     GradingPeriodKey[]
-  >([]);
-  const [loading, setLoading] = useState(true);
+  >(
+    () =>
+      initialCachedDetail?.assignment.visiblePeriods.map((p) => p.periodKey) ??
+      [],
+  );
+  const [loading, setLoading] = useState(!initialCachedDetail);
+  const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -66,9 +99,30 @@ export function ScoreReportView({
       return;
     }
     let cancelled = false;
-    setLoading(true);
-    api
-      .listTeachingAssignments(token, selectedTermId)
+    const cachedList = peekCached<TeachingAssignmentSummary[]>(
+      api,
+      cacheKeys.assignments(token, selectedTermId),
+    );
+    if (cachedList) {
+      setAssignments(cachedList);
+      if (cachedList.length === 0) {
+        setSelectedAssignmentId('');
+        setDetail(null);
+        setLoading(false);
+      } else {
+        setSelectedAssignmentId((prev) =>
+          prev && cachedList.some((a) => a.id === prev) ? prev : cachedList[0]!.id,
+        );
+      }
+    } else {
+      setLoading(true);
+    }
+
+    withColdLoadingPopup(
+      !cachedList,
+      'กำลังโหลดรายวิชาที่สอน...',
+      () => api.listTeachingAssignments(token, selectedTermId),
+    )
       .then((list) => {
         if (cancelled) {
           return;
@@ -80,9 +134,9 @@ export function ScoreReportView({
           setLoading(false);
           return;
         }
-        if (!list.some((a) => a.id === selectedAssignmentId)) {
-          setSelectedAssignmentId(list[0]!.id);
-        }
+        setSelectedAssignmentId((prev) =>
+          prev && list.some((a) => a.id === prev) ? prev : list[0]!.id,
+        );
       })
       .catch((error) => {
         if (!cancelled) {
@@ -93,41 +147,64 @@ export function ScoreReportView({
     return () => {
       cancelled = true;
     };
-  }, [api, token, selectedTermId, selectedAssignmentId, termsLoading]);
+  }, [api, token, selectedTermId, termsLoading]);
 
-  useEffect(() => {
-    if (!selectedAssignmentId) {
-      setLoading(false);
-      return;
-    }
-    let cancelled = false;
-    setLoading(true);
-    setErrorMessage(null);
-    api
-      .getTeachingAssignmentDetail(token, selectedAssignmentId)
-      .then((nextDetail) => {
-        if (cancelled) {
-          return;
-        }
+  const loadDetail = useCallback(
+    async (options?: { manual?: boolean }) => {
+      if (!selectedAssignmentId) {
+        setLoading(false);
+        setRefreshing(false);
+        return;
+      }
+      const cachedDetail = peekCached<TeachingAssignmentDetail>(
+        api,
+        cacheKeys.assignmentDetail(token, selectedAssignmentId),
+      );
+      if (cachedDetail && !options?.manual) {
+        setDetail(cachedDetail);
+        setSelectedPeriodKeys((prev) =>
+          prev.length > 0
+            ? prev
+            : cachedDetail.assignment.visiblePeriods.map((p) => p.periodKey),
+        );
+        setLoading(false);
+        setRefreshing(true);
+      } else {
+        setLoading(!cachedDetail);
+        setRefreshing(Boolean(cachedDetail));
+      }
+      setErrorMessage(null);
+      try {
+        const nextDetail = await withColdLoadingPopup(
+          !cachedDetail || Boolean(options?.manual),
+          options?.manual ? 'กำลังรีเฟรชรายงานคะแนน...' : 'กำลังโหลดรายงานคะแนน...',
+          () => api.getTeachingAssignmentDetail(token, selectedAssignmentId),
+        );
         setDetail(nextDetail);
         setSelectedPeriodKeys(
           nextDetail.assignment.visiblePeriods.map((p) => p.periodKey),
         );
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setErrorMessage(getErrorMessage(error, 'โหลดรายงานคะแนนไม่สำเร็จ'));
+        if (options?.manual) {
+          showSuccessToast('อัปเดตรายงานคะแนนล่าสุดแล้ว');
         }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [api, token, selectedAssignmentId]);
+      } catch (error) {
+        setErrorMessage(getErrorMessage(error, 'โหลดรายงานคะแนนไม่สำเร็จ'));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [api, token, selectedAssignmentId],
+  );
+
+  useEffect(() => {
+    void loadDetail();
+  }, [loadDetail]);
+
+  const handleManualRefresh = async () => {
+    await reloadTerms();
+    await loadDetail({ manual: true });
+  };
 
   const togglePeriod = (periodKey: GradingPeriodKey) => {
     setSelectedPeriodKeys((prev) =>
@@ -153,8 +230,11 @@ export function ScoreReportView({
     <div className="stack">
       <section className="card no-print">
         <div className="row-between">
-          <h2>พิมพ์รายงานคะแนน</h2>
-          <div className="row-actions">
+          <div className="row-actions" style={{ alignItems: 'center' }}>
+            <h2>พิมพ์รายงานคะแนน</h2>
+            <RefreshingPill visible={refreshing} />
+          </div>
+          <div className="row-actions" style={{ alignItems: 'flex-end' }}>
             <label className="field">
               <span>ภาคเรียน</span>
               <select
@@ -181,6 +261,10 @@ export function ScoreReportView({
                 ))}
               </select>
             </label>
+            <RefreshButton
+              onClick={() => void handleManualRefresh()}
+              disabled={loading || refreshing}
+            />
           </div>
         </div>
 
@@ -235,10 +319,8 @@ export function ScoreReportView({
         )}
       </section>
 
-      {loading ? (
-        <section className="card">
-          <p>กำลังโหลดรายงานคะแนน...</p>
-        </section>
+      {loading && !detail ? (
+        <LoadingCard message="กำลังโหลดรายงานคะแนน..." />
       ) : !detail ? (
         <section className="card">
           <p className="subtitle">ยังไม่มีรายวิชาที่สอนสำหรับออกรายงาน</p>

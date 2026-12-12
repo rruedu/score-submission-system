@@ -838,6 +838,53 @@ body {
   color: #be185d;
 }
 
+/* Loading card & Stale-While-Revalidate indicator */
+.loading-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 2rem 1.5rem;
+  color: var(--purple-700);
+  font-weight: 500;
+}
+
+.refreshing-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.25rem 0.7rem;
+  border-radius: 9999px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  background: #f5f3ff;
+  color: var(--purple-700);
+  border: 1px solid #e9d5ff;
+}
+
+.spinner-ring {
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  border: 3px solid #e9d5ff;
+  border-top-color: var(--purple-600);
+  border-right-color: var(--pink-600);
+  animation: spin-ring 0.75s linear infinite;
+  flex-shrink: 0;
+}
+
+.spinner-ring-sm {
+  width: 14px;
+  height: 14px;
+  border-width: 2px;
+}
+
+@keyframes spin-ring {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* Forms grid & Tables */
 .grid-form {
   display: grid;

@@ -4,26 +4,63 @@ import type { SheetName, SheetRow, SheetStore } from './sheetStore.js';
 const LOCK_WAIT_MS = 30_000;
 
 export function createGasSheetStore(spreadsheetId: string): SheetStore {
-  const getSpreadsheet = () =>
-    spreadsheetId
-      ? SpreadsheetApp.openById(spreadsheetId)
-      : SpreadsheetApp.getActiveSpreadsheet();
+  let cachedSpreadsheet: GoogleAppsScript.Spreadsheet.Spreadsheet | null = null;
+  let cachedSheetNames: SheetName[] | null = null;
+  const sheetCache = new Map<SheetName, GoogleAppsScript.Spreadsheet.Sheet>();
+  const tableCache = new Map<SheetName, { headers: string[]; rows: SheetRow[] }>();
+
+  const getSpreadsheet = () => {
+    if (!cachedSpreadsheet) {
+      cachedSpreadsheet = spreadsheetId
+        ? SpreadsheetApp.openById(spreadsheetId)
+        : SpreadsheetApp.getActiveSpreadsheet();
+    }
+    return cachedSpreadsheet;
+  };
 
   const getRequiredSheet = (name: SheetName) => {
+    const cached = sheetCache.get(name);
+    if (cached) {
+      return cached;
+    }
     const sheet = getSpreadsheet().getSheetByName(name);
     if (!sheet) {
       throw new Error(`Sheet "${name}" has not been initialized.`);
     }
+    sheetCache.set(name, sheet);
     return sheet;
   };
 
+  const readHeadersOnly = (
+    name: SheetName,
+    sheet: GoogleAppsScript.Spreadsheet.Sheet,
+  ): string[] => {
+    const cached = tableCache.get(name);
+    if (cached) {
+      return cached.headers;
+    }
+    const lastCol = sheet.getLastColumn();
+    if (sheet.getLastRow() === 0 || lastCol === 0) {
+      return [];
+    }
+    const rawHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0] ?? [];
+    return rawHeaders.map((cell) => String(cell ?? '').trim());
+  };
+
   const readHeadersAndRows = (
+    name: SheetName,
     sheet: GoogleAppsScript.Spreadsheet.Sheet,
   ): { headers: string[]; rows: SheetRow[] } => {
+    const cached = tableCache.get(name);
+    if (cached) {
+      return cached;
+    }
     const lastRow = sheet.getLastRow();
     const lastCol = sheet.getLastColumn();
     if (lastRow === 0 || lastCol === 0) {
-      return { headers: [], rows: [] };
+      const empty = { headers: [], rows: [] };
+      tableCache.set(name, empty);
+      return empty;
     }
     const values = sheet.getRange(1, 1, lastRow, lastCol).getValues();
     const headers = (values[0] ?? []).map((cell) => String(cell ?? '').trim());
@@ -41,7 +78,9 @@ export function createGasSheetStore(spreadsheetId: string): SheetStore {
       rows.push(rowObj);
     }
 
-    return { headers, rows };
+    const result = { headers, rows };
+    tableCache.set(name, result);
+    return result;
   };
 
   const serializeRows = (headers: readonly string[], rows: readonly SheetRow[]) =>
@@ -69,6 +108,8 @@ export function createGasSheetStore(spreadsheetId: string): SheetStore {
     withLock<T>(fn: () => T): T {
       const lock = LockService.getScriptLock();
       lock.waitLock(LOCK_WAIT_MS);
+      // Clear cached rows after acquiring lock so writes always see committed state.
+      tableCache.clear();
       try {
         return fn();
       } finally {
@@ -78,26 +119,32 @@ export function createGasSheetStore(spreadsheetId: string): SheetStore {
 
     ensureSheet(name, headers) {
       const ss = getSpreadsheet();
-      let sheet = ss.getSheetByName(name);
+      let sheet = sheetCache.get(name) ?? ss.getSheetByName(name);
       if (!sheet) {
         sheet = ss.insertSheet(name);
+        cachedSheetNames = null;
       }
+      sheetCache.set(name, sheet);
       if (sheet.getLastRow() === 0 && headers.length > 0) {
         const headerRange = sheet.getRange(1, 1, 1, headers.length);
         headerRange.setNumberFormat('@');
         headerRange.setValues([[...headers]]);
+        tableCache.set(name, { headers: [...headers], rows: [] });
       }
     },
 
     listSheets() {
-      return getSpreadsheet()
-        .getSheets()
-        .map((sheet) => sheet.getName() as SheetName);
+      if (!cachedSheetNames) {
+        cachedSheetNames = getSpreadsheet()
+          .getSheets()
+          .map((sheet) => sheet.getName() as SheetName);
+      }
+      return cachedSheetNames;
     },
 
     getRows(name) {
       const sheet = getRequiredSheet(name);
-      return readHeadersAndRows(sheet).rows;
+      return readHeadersAndRows(name, sheet).rows.map((row) => ({ ...row }));
     },
 
     appendRows(name, rows) {
@@ -105,17 +152,21 @@ export function createGasSheetStore(spreadsheetId: string): SheetStore {
         return;
       }
       const sheet = getRequiredSheet(name);
-      const { headers } = readHeadersAndRows(sheet);
+      const headers = readHeadersOnly(name, sheet);
       const startRow = Math.max(sheet.getLastRow(), 1) + 1;
       const matrix = serializeRows(headers, rows);
       const range = sheet.getRange(startRow, 1, matrix.length, headers.length);
       range.setNumberFormat('@');
       range.setValues(matrix);
+      const cached = tableCache.get(name);
+      if (cached) {
+        cached.rows.push(...rows.map((row) => ({ ...row })));
+      }
     },
 
     updateRows(name, predicate, updater) {
       const sheet = getRequiredSheet(name);
-      const { headers, rows } = readHeadersAndRows(sheet);
+      const { headers, rows } = readHeadersAndRows(name, sheet);
       let updatedCount = 0;
       const nextRows = rows.map((row) => {
         if (!predicate({ ...row })) {
@@ -126,17 +177,19 @@ export function createGasSheetStore(spreadsheetId: string): SheetStore {
       });
       if (updatedCount > 0) {
         rewriteDataRows(sheet, headers, nextRows);
+        tableCache.set(name, { headers, rows: nextRows });
       }
       return updatedCount;
     },
 
     deleteRows(name, predicate) {
       const sheet = getRequiredSheet(name);
-      const { headers, rows } = readHeadersAndRows(sheet);
+      const { headers, rows } = readHeadersAndRows(name, sheet);
       const nextRows = rows.filter((row) => !predicate({ ...row }));
       const deletedCount = rows.length - nextRows.length;
       if (deletedCount > 0) {
         rewriteDataRows(sheet, headers, nextRows);
+        tableCache.set(name, { headers, rows: nextRows });
       }
       return deletedCount;
     },

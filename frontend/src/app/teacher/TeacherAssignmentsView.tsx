@@ -8,7 +8,13 @@ import {
   type TeachingAssignmentDetail,
   type TeachingAssignmentSummary,
 } from '@shared/index.js';
-import { runWithPopup } from '../../utils/popup.js';
+import { cacheKeys, peekCached } from '../../api/dataCache.js';
+import {
+  runWithPopup,
+  showSuccessToast,
+  withColdLoadingPopup,
+} from '../../utils/popup.js';
+import { LoadingCard, RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
 import { getErrorMessage } from '../errors.js';
 import { useAcademicTerms } from '../useAcademicTerms.js';
 
@@ -32,17 +38,52 @@ export function TeacherAssignmentsView({
   onOpenScoreGrid,
   onOpenReport,
 }: TeacherAssignmentsViewProps) {
-  const { terms, selectedTermId, setSelectedTermId, termsLoading, termsError } =
-    useAcademicTerms(api, token);
-  const [rooms, setRooms] = useState<RoomOption[]>([]);
-  const [assignments, setAssignments] = useState<TeachingAssignmentSummary[]>([]);
+  const {
+    terms,
+    selectedTermId,
+    setSelectedTermId,
+    termsLoading,
+    termsError,
+    reloadTerms,
+  } = useAcademicTerms(api, token);
+  const [rooms, setRooms] = useState<RoomOption[]>(
+    () =>
+      (selectedTermId
+        ? peekCached<RoomOption[]>(api, cacheKeys.rooms(token, selectedTermId))
+        : undefined) ?? [],
+  );
+  const [assignments, setAssignments] = useState<TeachingAssignmentSummary[]>(
+    () =>
+      (selectedTermId
+        ? peekCached<TeachingAssignmentSummary[]>(
+            api,
+            cacheKeys.assignments(token, selectedTermId),
+          )
+        : undefined) ?? [],
+  );
   const [selectedDetail, setSelectedDetail] =
     useState<TeachingAssignmentDetail | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(
+    () =>
+      !(
+        selectedTermId &&
+        peekCached<TeachingAssignmentSummary[]>(
+          api,
+          cacheKeys.assignments(token, selectedTermId),
+        )
+      ),
+  );
+  const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
-  const [selectedRoomKey, setSelectedRoomKey] = useState('');
+  const [selectedRoomKey, setSelectedRoomKey] = useState(() => {
+    const cachedRooms = selectedTermId
+      ? peekCached<RoomOption[]>(api, cacheKeys.rooms(token, selectedTermId))
+      : undefined;
+    const first = cachedRooms?.[0];
+    return first ? `${first.gradeLevel}::${first.room}` : '';
+  });
   const [subjectCode, setSubjectCode] = useState('');
   const [subjectName, setSubjectName] = useState('');
   const [maxScores, setMaxScores] = useState<MaxScoresByPeriod>({
@@ -64,30 +105,85 @@ export function TeacherAssignmentsView({
     }
   }, [termsError]);
 
-  const loadTermData = useCallback(async () => {
-    if (!selectedTermId) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setErrorMessage(null);
-    try {
-      const [roomList, assignmentList] = await Promise.all([
-        api.listAvailableRooms(token, selectedTermId),
-        api.listTeachingAssignments(token, selectedTermId),
-      ]);
-      setRooms(roomList);
-      setAssignments(assignmentList);
-      if (roomList.length > 0 && !selectedRoomKey) {
-        const first = roomList[0]!;
-        setSelectedRoomKey(`${first.gradeLevel}::${first.room}`);
+  const loadTermData = useCallback(
+    async (options?: { manual?: boolean }) => {
+      if (!selectedTermId) {
+        setLoading(false);
+        setRefreshing(false);
+        return;
       }
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'โหลดข้อมูลรายวิชาที่สอนไม่สำเร็จ'));
-    } finally {
-      setLoading(false);
-    }
-  }, [api, token, selectedTermId, selectedRoomKey]);
+      const cachedRooms = peekCached<RoomOption[]>(
+        api,
+        cacheKeys.rooms(token, selectedTermId),
+      );
+      const cachedAssignments = peekCached<TeachingAssignmentSummary[]>(
+        api,
+        cacheKeys.assignments(token, selectedTermId),
+      );
+      const hasCached = Boolean(cachedRooms && cachedAssignments);
+
+      if (hasCached && !options?.manual) {
+        setRooms(cachedRooms!);
+        setAssignments(cachedAssignments!);
+        setSelectedRoomKey((prev) => {
+          if (
+            prev &&
+            cachedRooms!.some((r) => `${r.gradeLevel}::${r.room}` === prev)
+          ) {
+            return prev;
+          }
+          const first = cachedRooms![0];
+          return first ? `${first.gradeLevel}::${first.room}` : '';
+        });
+        setLoading(false);
+        setRefreshing(true);
+      } else {
+        setLoading(!hasCached);
+        setRefreshing(hasCached);
+      }
+
+      setErrorMessage(null);
+      try {
+        const [roomList, assignmentList] = await withColdLoadingPopup(
+          !hasCached || Boolean(options?.manual),
+          options?.manual ? 'กำลังรีเฟรชรายวิชาที่สอน...' : 'กำลังโหลดรายวิชาที่สอน...',
+          () =>
+            Promise.all([
+              api.listAvailableRooms(token, selectedTermId),
+              api.listTeachingAssignments(token, selectedTermId),
+            ]),
+        );
+        setRooms(roomList);
+        setAssignments(assignmentList);
+        setSelectedRoomKey((prev) => {
+          if (
+            prev &&
+            roomList.some((r) => `${r.gradeLevel}::${r.room}` === prev)
+          ) {
+            return prev;
+          }
+          const first = roomList[0];
+          return first ? `${first.gradeLevel}::${first.room}` : '';
+        });
+        if (options?.manual) {
+          showSuccessToast('อัปเดตข้อมูลล่าสุดแล้ว');
+        }
+      } catch (error) {
+        setErrorMessage(
+          getErrorMessage(error, 'โหลดข้อมูลรายวิชาที่สอนไม่สำเร็จ'),
+        );
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [api, token, selectedTermId],
+  );
+
+  const handleManualRefresh = async () => {
+    await reloadTerms();
+    await loadTermData({ manual: true });
+  };
 
   useEffect(() => {
     if (!termsLoading) {
@@ -171,6 +267,10 @@ export function TeacherAssignmentsView({
     }
   };
 
+  if (termsLoading || (loading && assignments.length === 0 && rooms.length === 0)) {
+    return <LoadingCard message="กำลังโหลดรายวิชาที่สอน..." />;
+  }
+
   if (terms.length === 0 && !termsLoading && !loading) {
     return (
       <section className="card">
@@ -190,24 +290,33 @@ export function TeacherAssignmentsView({
     <div className="stack">
       <section className="card">
         <div className="row-between">
-          <h2>รายวิชาที่สอน</h2>
-          <label className="field">
-            <span>ภาคเรียน</span>
-            <select
-              value={selectedTermId}
-              onChange={(e) => {
-                setSelectedTermId(e.target.value);
-                setSelectedRoomKey('');
-                setSelectedDetail(null);
-              }}
-            >
-              {terms.map((term) => (
-                <option key={term.id} value={term.id}>
-                  {term.displayLabel} {term.isActive ? '(ปัจจุบัน)' : '(อ่านอย่างเดียว)'}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="row-actions" style={{ alignItems: 'center' }}>
+            <h2>รายวิชาที่สอน</h2>
+            <RefreshingPill visible={refreshing} />
+          </div>
+          <div className="row-actions" style={{ alignItems: 'flex-end' }}>
+            <label className="field">
+              <span>ภาคเรียน</span>
+              <select
+                value={selectedTermId}
+                onChange={(e) => {
+                  setSelectedTermId(e.target.value);
+                  setSelectedRoomKey('');
+                  setSelectedDetail(null);
+                }}
+              >
+                {terms.map((term) => (
+                  <option key={term.id} value={term.id}>
+                    {term.displayLabel} {term.isActive ? '(ปัจจุบัน)' : '(อ่านอย่างเดียว)'}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <RefreshButton
+              onClick={() => void handleManualRefresh()}
+              disabled={loading || refreshing}
+            />
+          </div>
         </div>
 
         {errorMessage && (

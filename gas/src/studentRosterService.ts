@@ -49,54 +49,50 @@ export function createStudentRosterService(ctx: ServiceContext) {
 
   return {
     listStudents(input: ListStudentsInput): StudentRecord[] {
-      return ctx.store.withLock(() => {
-        requireAdminRow(ctx, input.token);
-        const gradeFilter = input.gradeLevel?.trim();
-        const roomFilter = input.room?.trim();
+      requireAdminRow(ctx, input.token);
+      const gradeFilter = input.gradeLevel?.trim();
+      const roomFilter = input.room?.trim();
 
-        return ctx.store
-          .getRows('Students')
-          .filter(
-            (row) =>
-              row.term_id === input.termId &&
-              (!gradeFilter || row.grade_level === gradeFilter) &&
-              (!roomFilter || row.room === roomFilter),
-          )
-          .map(toStudentRecord)
-          .sort(sortStudents);
-      });
+      return ctx.store
+        .getRows('Students')
+        .filter(
+          (row) =>
+            row.term_id === input.termId &&
+            (!gradeFilter || row.grade_level === gradeFilter) &&
+            (!roomFilter || row.room === roomFilter),
+        )
+        .map(toStudentRecord)
+        .sort(sortStudents);
     },
 
     listAvailableRooms(token: string, termId: string): RoomOption[] {
-      return ctx.store.withLock(() => {
-        requireAuthenticatedRow(ctx, token);
-        ensureTermExists(termId);
+      requireAuthenticatedRow(ctx, token);
+      ensureTermExists(termId);
 
-        const roomMap = new Map<string, RoomOption>();
-        for (const row of ctx.store.getRows('Students')) {
-          if (row.term_id !== termId) {
-            continue;
-          }
-          const gradeLevel = row.grade_level ?? '';
-          const room = row.room ?? '';
-          const key = `${gradeLevel}::${room}`;
-          const existing = roomMap.get(key) ?? {
-            gradeLevel,
-            room,
-            activeStudentCount: 0,
-          };
-          if (row.status !== 'withdrawn') {
-            existing.activeStudentCount += 1;
-          }
-          roomMap.set(key, existing);
+      const roomMap = new Map<string, RoomOption>();
+      for (const row of ctx.store.getRows('Students')) {
+        if (row.term_id !== termId) {
+          continue;
         }
+        const gradeLevel = row.grade_level ?? '';
+        const room = row.room ?? '';
+        const key = `${gradeLevel}::${room}`;
+        const existing = roomMap.get(key) ?? {
+          gradeLevel,
+          room,
+          activeStudentCount: 0,
+        };
+        if (row.status !== 'withdrawn') {
+          existing.activeStudentCount += 1;
+        }
+        roomMap.set(key, existing);
+      }
 
-        return [...roomMap.values()].sort(
-          (a, b) =>
-            a.gradeLevel.localeCompare(b.gradeLevel, 'th') ||
-            a.room.localeCompare(b.room, 'th', { numeric: true }),
-        );
-      });
+      return [...roomMap.values()].sort(
+        (a, b) =>
+          a.gradeLevel.localeCompare(b.gradeLevel, 'th') ||
+          a.room.localeCompare(b.room, 'th', { numeric: true }),
+      );
     },
 
     upsertStudent(input: UpsertStudentInput): StudentRecord {

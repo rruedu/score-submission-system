@@ -1,9 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type {
   ApiClient,
   AuthenticatedAccount,
   SchoolProfile,
 } from '@shared/index.js';
+import {
+  createCachingApiClient,
+  prefetchSessionWorkspace,
+} from '../api/dataCache.js';
 import { showSuccessToast, withLoadingPopup } from '../utils/popup.js';
 import { DashboardShell } from './DashboardShell.js';
 import { LoginPage } from './LoginPage.js';
@@ -14,7 +18,8 @@ interface AppProps {
   api: ApiClient;
 }
 
-export function App({ api }: AppProps) {
+export function App({ api: rawApi }: AppProps) {
+  const api = useMemo(() => createCachingApiClient(rawApi), [rawApi]);
   const [session, setSession] = useState<{
     token: string;
     account: AuthenticatedAccount;
@@ -75,6 +80,13 @@ export function App({ api }: AppProps) {
       cancelled = true;
     };
   }, [api]);
+
+  useEffect(() => {
+    if (!session) {
+      return;
+    }
+    prefetchSessionWorkspace(api, session.token, session.account.role);
+  }, [api, session]);
 
   const handleLogin = async (username: string, password: string) => {
     const result = await withLoadingPopup('กำลังเข้าสู่ระบบ...', () =>

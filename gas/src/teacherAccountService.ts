@@ -31,13 +31,11 @@ function toTeacherSummary(row: SheetRow): TeacherAccountSummary {
 export function createTeacherAccountService(ctx: ServiceContext) {
   return {
     listTeachers(token: string): TeacherAccountSummary[] {
-      return ctx.store.withLock(() => {
-        requireAdminRow(ctx, token);
-        return ctx.store
-          .getRows('Users')
-          .filter((row) => row.role === 'teacher')
-          .map(toTeacherSummary);
-      });
+      requireAdminRow(ctx, token);
+      return ctx.store
+        .getRows('Users')
+        .filter((row) => row.role === 'teacher')
+        .map(toTeacherSummary);
     },
 
     createTeacher(input: CreateTeacherInput): TeacherAccountSummary {

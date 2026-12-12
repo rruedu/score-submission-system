@@ -8,11 +8,18 @@ import {
   type SubmissionStatus,
   type TeachingAssignmentDetail,
 } from '@shared/index.js';
+import { cacheKeys, peekCached } from '../../api/dataCache.js';
 import {
   downloadConsolidatedXlsx,
   downloadSingleAssignmentXlsx,
 } from '../../utils/adminExport.js';
-import { runWithPopup, showErrorModal } from '../../utils/popup.js';
+import {
+  runWithPopup,
+  showErrorModal,
+  showSuccessToast,
+  withColdLoadingPopup,
+} from '../../utils/popup.js';
+import { LoadingCard, RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
 import { getErrorMessage } from '../errors.js';
 import { useAcademicTerms } from '../useAcademicTerms.js';
 
@@ -33,12 +40,27 @@ export function AdminDashboardView({
   token,
   onGoToTerms,
 }: AdminDashboardViewProps) {
-  const { terms, selectedTermId, setSelectedTermId, termsLoading, termsError } =
-    useAcademicTerms(api, token);
-  const [dashboard, setDashboard] = useState<AdminDashboardData | null>(null);
+  const {
+    terms,
+    selectedTermId,
+    setSelectedTermId,
+    termsLoading,
+    termsError,
+    reloadTerms,
+  } = useAcademicTerms(api, token);
+  const initialCachedDashboard = selectedTermId
+    ? peekCached<AdminDashboardData>(
+        api,
+        cacheKeys.adminDashboard(token, selectedTermId),
+      )
+    : undefined;
+  const [dashboard, setDashboard] = useState<AdminDashboardData | null>(
+    () => initialCachedDashboard ?? null,
+  );
   const [inspectedDetail, setInspectedDetail] =
     useState<TeachingAssignmentDetail | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialCachedDashboard);
+  const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -54,22 +76,50 @@ export function AdminDashboardView({
     }
   }, [termsError]);
 
-  const loadDashboard = useCallback(async () => {
-    if (!selectedTermId) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setErrorMessage(null);
-    try {
-      const data = await api.getAdminDashboard(token, selectedTermId);
-      setDashboard(data);
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'โหลดแดชบอร์ดไม่สำเร็จ'));
-    } finally {
-      setLoading(false);
-    }
-  }, [api, token, selectedTermId]);
+  const loadDashboard = useCallback(
+    async (options?: { manual?: boolean }) => {
+      if (!selectedTermId) {
+        setLoading(false);
+        setRefreshing(false);
+        return;
+      }
+      const cached = peekCached<AdminDashboardData>(
+        api,
+        cacheKeys.adminDashboard(token, selectedTermId),
+      );
+      if (cached && !options?.manual) {
+        setDashboard(cached);
+        setLoading(false);
+        setRefreshing(true);
+      } else {
+        setLoading(!cached);
+        setRefreshing(Boolean(cached));
+      }
+      setErrorMessage(null);
+      try {
+        const data = await withColdLoadingPopup(
+          !cached || Boolean(options?.manual),
+          options?.manual ? 'กำลังรีเฟรชแดชบอร์ด...' : 'กำลังโหลดแดชบอร์ด...',
+          () => api.getAdminDashboard(token, selectedTermId),
+        );
+        setDashboard(data);
+        if (options?.manual) {
+          showSuccessToast('อัปเดตแดชบอร์ดล่าสุดแล้ว');
+        }
+      } catch (error) {
+        setErrorMessage(getErrorMessage(error, 'โหลดแดชบอร์ดไม่สำเร็จ'));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [api, token, selectedTermId],
+  );
+
+  const handleManualRefresh = async () => {
+    await reloadTerms();
+    await loadDashboard({ manual: true });
+  };
 
   useEffect(() => {
     if (!termsLoading) {
@@ -239,27 +289,40 @@ export function AdminDashboardView({
     );
   }
 
+  if (termsLoading || (loading && !dashboard)) {
+    return <LoadingCard message="กำลังโหลดแดชบอร์ด..." />;
+  }
+
   return (
     <div className="stack">
       <section className="card">
         <div className="row-between">
-          <h2>แดชบอร์ดและส่งออกข้อมูล</h2>
-          <label className="field">
-            <span>ภาคเรียน</span>
-            <select
-              value={selectedTermId}
-              onChange={(e) => {
-                setSelectedTermId(e.target.value);
-                setInspectedDetail(null);
-              }}
-            >
-              {terms.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.displayLabel} {t.isActive ? '(ปัจจุบัน)' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="row-actions" style={{ alignItems: 'center' }}>
+            <h2>แดชบอร์ดและส่งออกข้อมูล</h2>
+            <RefreshingPill visible={refreshing} />
+          </div>
+          <div className="row-actions" style={{ alignItems: 'flex-end' }}>
+            <label className="field">
+              <span>ภาคเรียน</span>
+              <select
+                value={selectedTermId}
+                onChange={(e) => {
+                  setSelectedTermId(e.target.value);
+                  setInspectedDetail(null);
+                }}
+              >
+                {terms.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.displayLabel} {t.isActive ? '(ปัจจุบัน)' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <RefreshButton
+              onClick={() => void handleManualRefresh()}
+              disabled={loading || refreshing}
+            />
+          </div>
         </div>
 
         {errorMessage && (

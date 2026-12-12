@@ -30,73 +30,71 @@ import { buildTermDto } from './termPeriodService.js';
 export function createAdminDashboardService(ctx: ServiceContext) {
   return {
     getAdminDashboard(token: string, termId: string): AdminDashboardData {
-      return ctx.store.withLock(() => {
-        requireAdminRow(ctx, token);
-        const termRow = getTermRowOrThrow(ctx, termId);
-        const controlRows = ctx.store.getRows('PeriodControls');
-        const teacherNames = buildTeacherNameMap(ctx);
+      requireAdminRow(ctx, token);
+      const termRow = getTermRowOrThrow(ctx, termId);
+      const controlRows = ctx.store.getRows('PeriodControls');
+      const teacherNames = buildTeacherNameMap(ctx);
 
-        const activeStudentsByRoom = new Map<string, Set<string>>();
-        for (const s of ctx.store.getRows('Students')) {
-          if (s.term_id !== termId || s.status === 'withdrawn') {
-            continue;
-          }
-          const roomKey = `${s.grade_level ?? ''}::${s.room ?? ''}`;
-          const set = activeStudentsByRoom.get(roomKey) ?? new Set<string>();
-          set.add(s.student_id ?? '');
-          activeStudentsByRoom.set(roomKey, set);
+      const activeStudentsByRoom = new Map<string, Set<string>>();
+      for (const s of ctx.store.getRows('Students')) {
+        if (s.term_id !== termId || s.status === 'withdrawn') {
+          continue;
         }
+        const roomKey = `${s.grade_level ?? ''}::${s.room ?? ''}`;
+        const set = activeStudentsByRoom.get(roomKey) ?? new Set<string>();
+        set.add(s.student_id ?? '');
+        activeStudentsByRoom.set(roomKey, set);
+      }
 
-        const scoresByAssignment = new Map<string, SheetRow[]>();
-        for (const sc of ctx.store.getRows('Scores')) {
-          const aid = sc.assignment_id ?? '';
-          const list = scoresByAssignment.get(aid) ?? [];
-          list.push(sc);
-          scoresByAssignment.set(aid, list);
-        }
+      const scoresByAssignment = new Map<string, SheetRow[]>();
+      for (const sc of ctx.store.getRows('Scores')) {
+        const aid = sc.assignment_id ?? '';
+        const list = scoresByAssignment.get(aid) ?? [];
+        list.push(sc);
+        scoresByAssignment.set(aid, list);
+      }
 
-        const items: AdminAssignmentRow[] = ctx.store
-          .getRows('TeachingAssignments')
-          .filter((row) => row.term_id === termId)
-          .map((row) => {
-            const roomKey = `${row.grade_level ?? ''}::${row.room ?? ''}`;
-            const activeIds =
-              activeStudentsByRoom.get(roomKey) ?? new Set<string>();
-            const assignmentScores = (
-              scoresByAssignment.get(row.assignment_id ?? '') ?? []
-            ).filter((sc) => activeIds.has(sc.student_id ?? ''));
+      const items: AdminAssignmentRow[] = ctx.store
+        .getRows('TeachingAssignments')
+        .filter((row) => row.term_id === termId)
+        .map((row) => {
+          const roomKey = `${row.grade_level ?? ''}::${row.room ?? ''}`;
+          const activeIds =
+            activeStudentsByRoom.get(roomKey) ?? new Set<string>();
+          const assignmentScores = (
+            scoresByAssignment.get(row.assignment_id ?? '') ?? []
+          ).filter((sc) => activeIds.has(sc.student_id ?? ''));
 
-            const completionByPeriod = {} as Record<
-              GradingPeriodKey,
-              PeriodCompletionCount
-            >;
-            for (const periodKey of GRADING_PERIOD_ORDER) {
-              const enteredCount = assignmentScores.filter(
-                (sc) => parseScoreCell(sc[periodKey]) !== null,
-              ).length;
-              completionByPeriod[periodKey] = {
-                enteredCount,
-                totalActiveCount: activeIds.size,
-              };
-            }
-
-            return {
-              assignment: toAssignmentSummary(
-                row,
-                termRow,
-                controlRows,
-                teacherNames,
-                activeIds.size,
-              ),
-              completionByPeriod,
+          const completionByPeriod = {} as Record<
+            GradingPeriodKey,
+            PeriodCompletionCount
+          >;
+          for (const periodKey of GRADING_PERIOD_ORDER) {
+            const enteredCount = assignmentScores.filter(
+              (sc) => parseScoreCell(sc[periodKey]) !== null,
+            ).length;
+            completionByPeriod[periodKey] = {
+              enteredCount,
+              totalActiveCount: activeIds.size,
             };
-          });
+          }
 
-        return {
-          term: buildTermDto(termRow, controlRows, 'admin'),
-          items,
-        };
-      });
+          return {
+            assignment: toAssignmentSummary(
+              row,
+              termRow,
+              controlRows,
+              teacherNames,
+              activeIds.size,
+            ),
+            completionByPeriod,
+          };
+        });
+
+      return {
+        term: buildTermDto(termRow, controlRows, 'admin'),
+        items,
+      };
     },
 
     setPeriodOverrideUnlock(
@@ -177,32 +175,30 @@ export function createAdminDashboardService(ctx: ServiceContext) {
     getConsolidatedExportData(
       input: GetConsolidatedExportInput,
     ): ConsolidatedExportData {
-      return ctx.store.withLock(() => {
-        requireAdminRow(ctx, input.token);
-        const termRow = getTermRowOrThrow(ctx, input.termId);
-        const controlRows = ctx.store.getRows('PeriodControls');
-        const term = buildTermDto(termRow, controlRows, 'admin');
+      requireAdminRow(ctx, input.token);
+      const termRow = getTermRowOrThrow(ctx, input.termId);
+      const controlRows = ctx.store.getRows('PeriodControls');
+      const term = buildTermDto(termRow, controlRows, 'admin');
 
-        const gradeLevel = input.gradeLevel.trim();
-        const room = input.room.trim();
+      const gradeLevel = input.gradeLevel.trim();
+      const room = input.room.trim();
 
-        const assignments: TeachingAssignmentDetail[] = ctx.store
-          .getRows('TeachingAssignments')
-          .filter(
-            (a) =>
-              a.term_id === input.termId &&
-              a.grade_level === gradeLevel &&
-              a.room === room,
-          )
-          .map((aRow) => buildAssignmentDetail(ctx, aRow, 'admin'));
+      const assignments: TeachingAssignmentDetail[] = ctx.store
+        .getRows('TeachingAssignments')
+        .filter(
+          (a) =>
+            a.term_id === input.termId &&
+            a.grade_level === gradeLevel &&
+            a.room === room,
+        )
+        .map((aRow) => buildAssignmentDetail(ctx, aRow, 'admin'));
 
-        return {
-          term,
-          gradeLevel,
-          room,
-          assignments,
-        };
-      });
+      return {
+        term,
+        gradeLevel,
+        room,
+        assignments,
+      };
     },
   };
 }

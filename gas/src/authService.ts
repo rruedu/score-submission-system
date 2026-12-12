@@ -112,9 +112,7 @@ export function createAuthService(ctx: ServiceContext) {
     },
 
     getSession(token: string): AuthenticatedAccount {
-      return ctx.store.withLock(() =>
-        toAuthenticatedAccount(requireAuthenticatedRow(ctx, token)),
-      );
+      return toAuthenticatedAccount(requireAuthenticatedRow(ctx, token));
     },
 
     logout(token: string): void {

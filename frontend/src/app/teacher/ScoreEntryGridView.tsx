@@ -16,7 +16,14 @@ import {
   type TeachingAssignmentDetail,
   type TeachingAssignmentSummary,
 } from '@shared/index.js';
-import { confirmDialog, runWithPopup } from '../../utils/popup.js';
+import { cacheKeys, peekCached } from '../../api/dataCache.js';
+import {
+  confirmDialog,
+  runWithPopup,
+  showSuccessToast,
+  withColdLoadingPopup,
+} from '../../utils/popup.js';
+import { LoadingCard, RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
 import {
   downloadScoreFormCsv,
   downloadScoreFormXlsx,
@@ -75,20 +82,60 @@ export function ScoreEntryGridView({
   initialAssignmentId,
   onDirtyChange,
 }: ScoreEntryGridViewProps) {
-  const { terms, selectedTermId, setSelectedTermId, termsLoading, termsError } =
-    useAcademicTerms(api, token);
-  const [assignments, setAssignments] = useState<TeachingAssignmentSummary[]>([]);
-  const [selectedAssignmentId, setSelectedAssignmentId] = useState(
-    initialAssignmentId ?? '',
+  const {
+    terms,
+    selectedTermId,
+    setSelectedTermId,
+    termsLoading,
+    termsError,
+    reloadTerms,
+  } = useAcademicTerms(api, token);
+  const initialCachedAssignments = selectedTermId
+    ? peekCached<TeachingAssignmentSummary[]>(
+        api,
+        cacheKeys.assignments(token, selectedTermId),
+      )
+    : undefined;
+  const resolvedInitialAssignmentId =
+    initialAssignmentId || initialCachedAssignments?.[0]?.id || '';
+  const initialCachedDetail = resolvedInitialAssignmentId
+    ? peekCached<TeachingAssignmentDetail>(
+        api,
+        cacheKeys.assignmentDetail(token, resolvedInitialAssignmentId),
+      )
+    : undefined;
+
+  const [assignments, setAssignments] = useState<TeachingAssignmentSummary[]>(
+    () => initialCachedAssignments ?? [],
   );
-  const [detail, setDetail] = useState<TeachingAssignmentDetail | null>(null);
-  const [draftCells, setDraftCells] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(true);
+  const [selectedAssignmentId, setSelectedAssignmentId] = useState(
+    resolvedInitialAssignmentId,
+  );
+  const [detail, setDetail] = useState<TeachingAssignmentDetail | null>(
+    () => initialCachedDetail ?? null,
+  );
+  const [draftCells, setDraftCells] = useState<Record<string, string>>(() => {
+    if (!initialCachedDetail) {
+      return {};
+    }
+    const drafts: Record<string, string> = {};
+    for (const student of initialCachedDetail.students) {
+      for (const period of initialCachedDetail.assignment.visiblePeriods) {
+        drafts[cellKey(student.studentId, period.periodKey)] = formatScoreValue(
+          student.scores[period.periodKey],
+        );
+      }
+    }
+    return drafts;
+  });
+  const [loading, setLoading] = useState(!initialCachedDetail);
+  const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const cellInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const isDirtyRef = useRef(false);
 
   useEffect(() => {
     if (initialAssignmentId) {
@@ -111,9 +158,30 @@ export function ScoreEntryGridView({
       return;
     }
     let cancelled = false;
-    setLoading(true);
-    api
-      .listTeachingAssignments(token, selectedTermId)
+    const cachedList = peekCached<TeachingAssignmentSummary[]>(
+      api,
+      cacheKeys.assignments(token, selectedTermId),
+    );
+    if (cachedList) {
+      setAssignments(cachedList);
+      if (cachedList.length === 0) {
+        setSelectedAssignmentId('');
+        setDetail(null);
+        setLoading(false);
+      } else {
+        setSelectedAssignmentId((prev) =>
+          prev && cachedList.some((a) => a.id === prev) ? prev : cachedList[0]!.id,
+        );
+      }
+    } else {
+      setLoading(true);
+    }
+
+    withColdLoadingPopup(
+      !cachedList,
+      'กำลังโหลดรายวิชาที่สอน...',
+      () => api.listTeachingAssignments(token, selectedTermId),
+    )
       .then((list) => {
         if (cancelled) {
           return;
@@ -125,9 +193,9 @@ export function ScoreEntryGridView({
           setLoading(false);
           return;
         }
-        if (!list.some((a) => a.id === selectedAssignmentId)) {
-          setSelectedAssignmentId(list[0]!.id);
-        }
+        setSelectedAssignmentId((prev) =>
+          prev && list.some((a) => a.id === prev) ? prev : list[0]!.id,
+        );
       })
       .catch((error) => {
         if (!cancelled) {
@@ -138,7 +206,7 @@ export function ScoreEntryGridView({
     return () => {
       cancelled = true;
     };
-  }, [api, token, selectedTermId, selectedAssignmentId, termsLoading]);
+  }, [api, token, selectedTermId, termsLoading]);
 
   const hydrateFromDetail = useCallback((nextDetail: TeachingAssignmentDetail) => {
     setDetail(nextDetail);
@@ -152,29 +220,63 @@ export function ScoreEntryGridView({
     setDraftCells(nextDrafts);
   }, []);
 
-  const loadDetail = useCallback(async () => {
-    if (!selectedAssignmentId) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setErrorMessage(null);
-    try {
-      const nextDetail = await api.getTeachingAssignmentDetail(
-        token,
-        selectedAssignmentId,
+  const loadDetail = useCallback(
+    async (options?: { manual?: boolean }) => {
+      if (!selectedAssignmentId) {
+        setLoading(false);
+        setRefreshing(false);
+        return;
+      }
+      const cachedDetail = peekCached<TeachingAssignmentDetail>(
+        api,
+        cacheKeys.assignmentDetail(token, selectedAssignmentId),
       );
-      hydrateFromDetail(nextDetail);
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'โหลดตารางคะแนนไม่สำเร็จ'));
-    } finally {
-      setLoading(false);
-    }
-  }, [api, token, selectedAssignmentId, hydrateFromDetail]);
+      if (cachedDetail && !options?.manual) {
+        if (!isDirtyRef.current) {
+          hydrateFromDetail(cachedDetail);
+        }
+        setLoading(false);
+        setRefreshing(true);
+      } else {
+        setLoading(!cachedDetail);
+        setRefreshing(Boolean(cachedDetail));
+      }
+
+      setErrorMessage(null);
+      try {
+        const nextDetail = await withColdLoadingPopup(
+          !cachedDetail || Boolean(options?.manual),
+          options?.manual ? 'กำลังรีเฟรชตารางคะแนน...' : 'กำลังโหลดตารางคะแนน...',
+          () => api.getTeachingAssignmentDetail(token, selectedAssignmentId),
+        );
+        if (options?.manual || !isDirtyRef.current) {
+          hydrateFromDetail(nextDetail);
+        } else {
+          setDetail(nextDetail);
+        }
+        if (options?.manual) {
+          showSuccessToast('อัปเดตตารางคะแนนล่าสุดแล้ว');
+        }
+      } catch (error) {
+        setErrorMessage(getErrorMessage(error, 'โหลดตารางคะแนนไม่สำเร็จ'));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [api, token, selectedAssignmentId, hydrateFromDetail],
+  );
 
   useEffect(() => {
     void loadDetail();
   }, [loadDetail]);
+
+  const handleManualRefresh = async () => {
+    await handleTermOrAssignmentSwitch(async () => {
+      await reloadTerms();
+      await loadDetail({ manual: true });
+    });
+  };
 
   const dirtyUpdates = useMemo<ScoreCellUpdate[]>(() => {
     if (!detail) {
@@ -225,6 +327,7 @@ export function ScoreEntryGridView({
 
   const isDirty = dirtyUpdates.length > 0;
   const hasCellErrors = Object.keys(cellErrors).length > 0;
+  isDirtyRef.current = isDirty;
 
   useEffect(() => {
     onDirtyChange?.(isDirty);
@@ -449,8 +552,11 @@ export function ScoreEntryGridView({
     <div className="stack">
       <section className="card">
         <div className="row-between">
-          <h2>กรอกและนำเข้าคะแนน</h2>
-          <div className="row-actions">
+          <div className="row-actions" style={{ alignItems: 'center' }}>
+            <h2>กรอกและนำเข้าคะแนน</h2>
+            <RefreshingPill visible={refreshing} />
+          </div>
+          <div className="row-actions" style={{ alignItems: 'flex-end' }}>
             <label className="field">
               <span>ภาคเรียน</span>
               <select
@@ -487,6 +593,10 @@ export function ScoreEntryGridView({
                 ))}
               </select>
             </label>
+            <RefreshButton
+              onClick={() => void handleManualRefresh()}
+              disabled={loading || refreshing || saving}
+            />
           </div>
         </div>
 
@@ -501,8 +611,8 @@ export function ScoreEntryGridView({
           </div>
         )}
 
-        {loading ? (
-          <p>กำลังโหลดตารางคะแนน...</p>
+        {loading && !detail ? (
+          <LoadingCard message="กำลังโหลดตารางคะแนน..." />
         ) : !detail ? (
           <p className="subtitle">ยังไม่มีรายวิชาที่สอนในภาคเรียนนี้</p>
         ) : visiblePeriods.length === 0 ? (

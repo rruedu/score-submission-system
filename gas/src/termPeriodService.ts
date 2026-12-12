@@ -88,14 +88,12 @@ export function createTermPeriodService(ctx: ServiceContext) {
 
   return {
     listTerms(token: string): AcademicTerm[] {
-      return ctx.store.withLock(() => {
-        const accountRow = requireAuthenticatedRow(ctx, token);
-        const role: AccountRole =
-          accountRow.role === 'admin' ? 'admin' : 'teacher';
-        const terms = ctx.store.getRows('Terms');
-        const controls = ctx.store.getRows('PeriodControls');
-        return terms.map((term) => buildTermDto(term, controls, role));
-      });
+      const accountRow = requireAuthenticatedRow(ctx, token);
+      const role: AccountRole =
+        accountRow.role === 'admin' ? 'admin' : 'teacher';
+      const terms = ctx.store.getRows('Terms');
+      const controls = ctx.store.getRows('PeriodControls');
+      return terms.map((term) => buildTermDto(term, controls, role));
     },
 
     createTerm(input: CreateTermInput): AcademicTerm {

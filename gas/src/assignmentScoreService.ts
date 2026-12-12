@@ -98,32 +98,30 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
       token: string,
       termId: string,
     ): TeachingAssignmentSummary[] {
-      return ctx.store.withLock(() => {
-        const accountRow = requireAuthenticatedRow(ctx, token);
-        const termRow = getTermRowOrThrow(ctx, termId);
-        const controlRows = ctx.store.getRows('PeriodControls');
-        const teacherNameById = buildTeacherNameMap(ctx);
-        const studentCounts = countActiveStudentsByRoom(termId);
+      const accountRow = requireAuthenticatedRow(ctx, token);
+      const termRow = getTermRowOrThrow(ctx, termId);
+      const controlRows = ctx.store.getRows('PeriodControls');
+      const teacherNameById = buildTeacherNameMap(ctx);
+      const studentCounts = countActiveStudentsByRoom(termId);
 
-        const isTeacher = accountRow.role !== 'admin';
-        return ctx.store
-          .getRows('TeachingAssignments')
-          .filter(
-            (row) =>
-              row.term_id === termId &&
-              (!isTeacher || row.teacher_id === accountRow.user_id),
-          )
-          .map((row) => {
-            const roomKey = `${row.grade_level ?? ''}::${row.room ?? ''}`;
-            return toAssignmentSummary(
-              row,
-              termRow,
-              controlRows,
-              teacherNameById,
-              studentCounts.get(roomKey) ?? 0,
-            );
-          });
-      });
+      const isTeacher = accountRow.role !== 'admin';
+      return ctx.store
+        .getRows('TeachingAssignments')
+        .filter(
+          (row) =>
+            row.term_id === termId &&
+            (!isTeacher || row.teacher_id === accountRow.user_id),
+        )
+        .map((row) => {
+          const roomKey = `${row.grade_level ?? ''}::${row.room ?? ''}`;
+          return toAssignmentSummary(
+            row,
+            termRow,
+            controlRows,
+            teacherNameById,
+            studentCounts.get(roomKey) ?? 0,
+          );
+        });
     },
 
     createTeachingAssignment(
@@ -336,21 +334,19 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
       token: string,
       assignmentId: string,
     ): TeachingAssignmentDetail {
-      return ctx.store.withLock(() => {
-        const accountRow = requireAuthenticatedRow(ctx, token);
-        const assignmentRow = getAssignmentRowOrThrow(assignmentId);
-        const viewerRole: AccountRole =
-          accountRow.role === 'admin' ? 'admin' : 'teacher';
+      const accountRow = requireAuthenticatedRow(ctx, token);
+      const assignmentRow = getAssignmentRowOrThrow(assignmentId);
+      const viewerRole: AccountRole =
+        accountRow.role === 'admin' ? 'admin' : 'teacher';
 
-        if (
-          viewerRole !== 'admin' &&
-          assignmentRow.teacher_id !== accountRow.user_id
-        ) {
-          throw new ApiError('FORBIDDEN', 'ไม่มีสิทธิ์เข้าถึงรายวิชาที่สอนนี้');
-        }
+      if (
+        viewerRole !== 'admin' &&
+        assignmentRow.teacher_id !== accountRow.user_id
+      ) {
+        throw new ApiError('FORBIDDEN', 'ไม่มีสิทธิ์เข้าถึงรายวิชาที่สอนนี้');
+      }
 
-        return buildAssignmentDetail(ctx, assignmentRow, viewerRole);
-      });
+      return buildAssignmentDetail(ctx, assignmentRow, viewerRole);
     },
 
     saveScoreBatch(input: SaveScoreBatchInput): TeachingAssignmentDetail {

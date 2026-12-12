@@ -6,7 +6,13 @@ import {
   type GradingPeriodKey,
   type GradingPeriodStatus,
 } from '@shared/index.js';
-import { runWithPopup } from '../../utils/popup.js';
+import { cacheKeys, peekCached } from '../../api/dataCache.js';
+import {
+  runWithPopup,
+  showSuccessToast,
+  withColdLoadingPopup,
+} from '../../utils/popup.js';
+import { RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
 import { getErrorMessage } from '../errors.js';
 
 interface TermsAndPeriodsViewProps {
@@ -15,8 +21,10 @@ interface TermsAndPeriodsViewProps {
 }
 
 export function TermsAndPeriodsView({ api, token }: TermsAndPeriodsViewProps) {
-  const [terms, setTerms] = useState<AcademicTerm[]>([]);
-  const [loading, setLoading] = useState(true);
+  const initialCached = peekCached<AcademicTerm[]>(api, cacheKeys.terms(token));
+  const [terms, setTerms] = useState<AcademicTerm[]>(() => initialCached ?? []);
+  const [loading, setLoading] = useState(!initialCached);
+  const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -24,17 +32,39 @@ export function TermsAndPeriodsView({ api, token }: TermsAndPeriodsViewProps) {
   const [termNumber, setTermNumber] = useState('');
   const [activateOnCreate, setActivateOnCreate] = useState(true);
 
-  const loadTerms = useCallback(async () => {
-    setLoading(true);
-    setErrorMessage(null);
-    try {
-      setTerms(await api.listTerms(token));
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'โหลดข้อมูลภาคเรียนไม่สำเร็จ'));
-    } finally {
-      setLoading(false);
-    }
-  }, [api, token]);
+  const loadTerms = useCallback(
+    async (options?: { manual?: boolean }) => {
+      const cached = peekCached<AcademicTerm[]>(api, cacheKeys.terms(token));
+      if (cached && !options?.manual) {
+        setTerms(cached);
+        setLoading(false);
+        setRefreshing(true);
+      } else {
+        setLoading(!cached);
+        setRefreshing(Boolean(cached));
+      }
+      setErrorMessage(null);
+      try {
+        const list = await withColdLoadingPopup(
+          !cached || Boolean(options?.manual),
+          options?.manual
+            ? 'กำลังรีเฟรชข้อมูลภาคเรียน...'
+            : 'กำลังโหลดข้อมูลภาคเรียน...',
+          () => api.listTerms(token),
+        );
+        setTerms(list);
+        if (options?.manual) {
+          showSuccessToast('อัปเดตข้อมูลภาคเรียนล่าสุดแล้ว');
+        }
+      } catch (error) {
+        setErrorMessage(getErrorMessage(error, 'โหลดข้อมูลภาคเรียนไม่สำเร็จ'));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [api, token],
+  );
 
   useEffect(() => {
     void loadTerms();
@@ -112,7 +142,16 @@ export function TermsAndPeriodsView({ api, token }: TermsAndPeriodsViewProps) {
   return (
     <div className="stack">
       <section className="card">
-        <h2>ภาคเรียนและช่วงคะแนน</h2>
+        <div className="row-between">
+          <div className="row-actions" style={{ alignItems: 'center' }}>
+            <h2>ภาคเรียนและช่วงคะแนน</h2>
+            <RefreshingPill visible={refreshing} />
+          </div>
+          <RefreshButton
+            onClick={() => void loadTerms({ manual: true })}
+            disabled={loading || refreshing}
+          />
+        </div>
         {errorMessage && (
           <div className="alert alert-error" role="alert">
             {errorMessage}

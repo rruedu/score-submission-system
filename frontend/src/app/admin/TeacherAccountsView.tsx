@@ -6,13 +6,19 @@ import {
   type BulkTeacherRowInput,
   type TeacherAccountSummary,
 } from '@shared/index.js';
+import { cacheKeys, peekCached } from '../../api/dataCache.js';
 import {
   downloadTeacherTemplateCsv,
   downloadTeacherTemplateXlsx,
 } from '../../utils/importTemplates.js';
-import { runWithPopup, showSuccessToast } from '../../utils/popup.js';
+import {
+  runWithPopup,
+  showSuccessToast,
+  withColdLoadingPopup,
+} from '../../utils/popup.js';
 import { parseSpreadsheetFile } from '../../utils/spreadsheet.js';
 import { DownloadIcon } from '../Icons.js';
+import { RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
 import { getErrorMessage } from '../errors.js';
 
 interface TeacherAccountsViewProps {
@@ -30,8 +36,15 @@ interface ParsedTeacherPreviewRow {
 }
 
 export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
-  const [teachers, setTeachers] = useState<TeacherAccountSummary[]>([]);
-  const [loading, setLoading] = useState(true);
+  const initialCached = peekCached<TeacherAccountSummary[]>(
+    api,
+    cacheKeys.teachers(token),
+  );
+  const [teachers, setTeachers] = useState<TeacherAccountSummary[]>(
+    () => initialCached ?? [],
+  );
+  const [loading, setLoading] = useState(!initialCached);
+  const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -46,18 +59,40 @@ export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
 
   const [previewRows, setPreviewRows] = useState<ParsedTeacherPreviewRow[]>([]);
 
-  const loadTeachers = useCallback(async () => {
-    setLoading(true);
-    setErrorMessage(null);
-    try {
-      const list = await api.listTeachers(token);
-      setTeachers(list);
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'โหลดรายชื่อครูไม่สำเร็จ'));
-    } finally {
-      setLoading(false);
-    }
-  }, [api, token]);
+  const loadTeachers = useCallback(
+    async (options?: { manual?: boolean }) => {
+      const cached = peekCached<TeacherAccountSummary[]>(
+        api,
+        cacheKeys.teachers(token),
+      );
+      if (cached && !options?.manual) {
+        setTeachers(cached);
+        setLoading(false);
+        setRefreshing(true);
+      } else {
+        setLoading(!cached);
+        setRefreshing(Boolean(cached));
+      }
+      setErrorMessage(null);
+      try {
+        const list = await withColdLoadingPopup(
+          !cached || Boolean(options?.manual),
+          options?.manual ? 'กำลังรีเฟรชข้อมูลครู...' : 'กำลังโหลดข้อมูลครู...',
+          () => api.listTeachers(token),
+        );
+        setTeachers(list);
+        if (options?.manual) {
+          showSuccessToast('อัปเดตข้อมูลครูล่าสุดแล้ว');
+        }
+      } catch (error) {
+        setErrorMessage(getErrorMessage(error, 'โหลดรายชื่อครูไม่สำเร็จ'));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [api, token],
+  );
 
   useEffect(() => {
     void loadTeachers();
@@ -239,7 +274,16 @@ export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
   return (
     <div className="stack">
       <section className="card">
-        <h2>จัดการบัญชีครู</h2>
+        <div className="row-between">
+          <div className="row-actions" style={{ alignItems: 'center' }}>
+            <h2>จัดการบัญชีครู</h2>
+            <RefreshingPill visible={refreshing} />
+          </div>
+          <RefreshButton
+            onClick={() => void loadTeachers({ manual: true })}
+            disabled={loading || refreshing}
+          />
+        </div>
         {errorMessage && (
           <div className="alert alert-error" role="alert">
             {errorMessage}

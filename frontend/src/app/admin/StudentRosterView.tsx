@@ -12,13 +12,19 @@ import type {
   StudentRecord,
   StudentStatus,
 } from '@shared/index.js';
+import { cacheKeys, peekCached } from '../../api/dataCache.js';
 import {
   downloadStudentTemplateCsv,
   downloadStudentTemplateXlsx,
 } from '../../utils/importTemplates.js';
-import { runWithPopup, showSuccessToast } from '../../utils/popup.js';
+import {
+  runWithPopup,
+  showSuccessToast,
+  withColdLoadingPopup,
+} from '../../utils/popup.js';
 import { parseSpreadsheetFile } from '../../utils/spreadsheet.js';
 import { DownloadIcon } from '../Icons.js';
+import { LoadingCard, RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
 import { getErrorMessage } from '../errors.js';
 import { useAcademicTerms } from '../useAcademicTerms.js';
 
@@ -44,12 +50,24 @@ export function StudentRosterView({
   token,
   onGoToTerms,
 }: StudentRosterViewProps) {
-  const { terms, selectedTermId, setSelectedTermId, termsLoading, termsError } =
-    useAcademicTerms(api, token);
-  const [allStudents, setAllStudents] = useState<StudentRecord[]>([]);
+  const {
+    terms,
+    selectedTermId,
+    setSelectedTermId,
+    termsLoading,
+    termsError,
+    reloadTerms,
+  } = useAcademicTerms(api, token);
+  const initialCachedStudents = selectedTermId
+    ? peekCached<StudentRecord[]>(api, cacheKeys.students(token, selectedTermId))
+    : undefined;
+  const [allStudents, setAllStudents] = useState<StudentRecord[]>(
+    () => initialCachedStudents ?? [],
+  );
   const [gradeFilter, setGradeFilter] = useState('');
   const [roomFilter, setRoomFilter] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialCachedStudents);
+  const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -74,25 +92,56 @@ export function StudentRosterView({
     }
   }, [termsError]);
 
-  const loadStudents = useCallback(async () => {
-    if (!selectedTermId) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setErrorMessage(null);
-    try {
-      const list = await api.listStudents({
-        token,
-        termId: selectedTermId,
-      });
-      setAllStudents(list);
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'โหลดทะเบียนนักเรียนไม่สำเร็จ'));
-    } finally {
-      setLoading(false);
-    }
-  }, [api, token, selectedTermId]);
+  const loadStudents = useCallback(
+    async (options?: { manual?: boolean }) => {
+      if (!selectedTermId) {
+        setLoading(false);
+        setRefreshing(false);
+        return;
+      }
+      const cached = peekCached<StudentRecord[]>(
+        api,
+        cacheKeys.students(token, selectedTermId),
+      );
+      if (cached && !options?.manual) {
+        setAllStudents(cached);
+        setLoading(false);
+        setRefreshing(true);
+      } else {
+        setLoading(!cached);
+        setRefreshing(Boolean(cached));
+      }
+      setErrorMessage(null);
+      try {
+        const list = await withColdLoadingPopup(
+          !cached || Boolean(options?.manual),
+          options?.manual
+            ? 'กำลังรีเฟรชทะเบียนนักเรียน...'
+            : 'กำลังโหลดทะเบียนนักเรียน...',
+          () =>
+            api.listStudents({
+              token,
+              termId: selectedTermId,
+            }),
+        );
+        setAllStudents(list);
+        if (options?.manual) {
+          showSuccessToast('อัปเดตทะเบียนนักเรียนล่าสุดแล้ว');
+        }
+      } catch (error) {
+        setErrorMessage(getErrorMessage(error, 'โหลดทะเบียนนักเรียนไม่สำเร็จ'));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [api, token, selectedTermId],
+  );
+
+  const handleManualRefresh = async () => {
+    await reloadTerms();
+    await loadStudents({ manual: true });
+  };
 
   useEffect(() => {
     if (!termsLoading) {
@@ -331,28 +380,41 @@ export function StudentRosterView({
     );
   }
 
+  if (termsLoading) {
+    return <LoadingCard message="กำลังโหลดทะเบียนนักเรียน..." />;
+  }
+
   return (
     <div className="stack">
       <section className="card">
         <div className="row-between">
-          <h2>ทะเบียนนักเรียนกลาง</h2>
-          <label className="field">
-            <span>ภาคเรียน</span>
-            <select
-              value={selectedTermId}
-              onChange={(e) => {
-                setSelectedTermId(e.target.value);
-                setGradeFilter('');
-                setRoomFilter('');
-              }}
-            >
-              {terms.map((term) => (
-                <option key={term.id} value={term.id}>
-                  {term.displayLabel} {term.isActive ? '(ปัจจุบัน)' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="row-actions" style={{ alignItems: 'center' }}>
+            <h2>ทะเบียนนักเรียนกลาง</h2>
+            <RefreshingPill visible={refreshing} />
+          </div>
+          <div className="row-actions" style={{ alignItems: 'flex-end' }}>
+            <label className="field">
+              <span>ภาคเรียน</span>
+              <select
+                value={selectedTermId}
+                onChange={(e) => {
+                  setSelectedTermId(e.target.value);
+                  setGradeFilter('');
+                  setRoomFilter('');
+                }}
+              >
+                {terms.map((term) => (
+                  <option key={term.id} value={term.id}>
+                    {term.displayLabel} {term.isActive ? '(ปัจจุบัน)' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <RefreshButton
+              onClick={() => void handleManualRefresh()}
+              disabled={loading || refreshing}
+            />
+          </div>
         </div>
 
         {errorMessage && (

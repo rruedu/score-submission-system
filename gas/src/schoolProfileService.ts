@@ -27,20 +27,18 @@ export function createSchoolProfileService(ctx: ServiceContext) {
 
   return {
     getSchoolProfile(): SchoolProfile {
-      return ctx.store.withLock(() => {
-        if (!ctx.store.listSheets().includes('Settings')) {
-          return { schoolName: '', logoDataUrl: null };
-        }
-        const rows = ctx.store.getRows('Settings');
-        const schoolName =
-          rows.find((r) => r.key === KEY_SCHOOL_NAME)?.value ?? '';
-        const rawLogo =
-          rows.find((r) => r.key === KEY_LOGO_DATA_URL)?.value ?? '';
-        return {
-          schoolName,
-          logoDataUrl: rawLogo.trim() ? rawLogo : null,
-        };
-      });
+      if (!ctx.store.listSheets().includes('Settings')) {
+        return { schoolName: '', logoDataUrl: null };
+      }
+      const rows = ctx.store.getRows('Settings');
+      const schoolName =
+        rows.find((r) => r.key === KEY_SCHOOL_NAME)?.value ?? '';
+      const rawLogo =
+        rows.find((r) => r.key === KEY_LOGO_DATA_URL)?.value ?? '';
+      return {
+        schoolName,
+        logoDataUrl: rawLogo.trim() ? rawLogo : null,
+      };
     },
 
     updateSchoolProfile(input: UpdateSchoolProfileInput): SchoolProfile {
