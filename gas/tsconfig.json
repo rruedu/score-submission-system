@@ -1,0 +1,14 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": true,
+    "lib": ["ES2022"],
+    "types": ["google-apps-script", "node"],
+    "paths": {
+      "@shared/*": ["../shared/src/*"]
+    }
+  },
+  "references": [{ "path": "../shared" }],
+  "include": ["src", "tests"]
+}

@@ -1,0 +1,39 @@
+{
+  "name": "score-submission-system",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "shared",
+    "frontend",
+    "gas"
+  ],
+  "scripts": {
+    "dev": "npm --workspace=frontend run dev",
+    "typecheck": "tsc -b shared frontend gas",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "build:frontend": "npm --workspace=frontend run build",
+    "build:gas": "npm --workspace=gas run build",
+    "build": "npm run typecheck && npm run build:frontend && npm run build:gas"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.3.0",
+    "@testing-library/user-event": "^14.6.1",
+    "@types/google-apps-script": "^1.0.99",
+    "@types/node": "^22.13.10",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "esbuild": "^0.25.0",
+    "jsdom": "^26.0.0",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0",
+    "vitest": "^3.0.8"
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  }
+}

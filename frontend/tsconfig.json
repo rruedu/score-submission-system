@@ -1,0 +1,15 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["vite/client", "@testing-library/jest-dom"],
+    "paths": {
+      "@shared/*": ["../shared/src/*"]
+    }
+  },
+  "references": [{ "path": "../shared" }],
+  "include": ["src", "tests", "vite.config.ts"]
+}

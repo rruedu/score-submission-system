@@ -1,0 +1,53 @@
+import {
+  ApiError,
+  type ApiClient,
+  type ApiResponse,
+  type AuthenticatedUser,
+  type LoginResult,
+} from '@shared/index.js';
+
+export function createHttpApiClient(
+  webAppUrl: string,
+  fetchImpl: typeof fetch = fetch,
+): ApiClient {
+  const invoke = async <T>(
+    action: string,
+    payload: Record<string, unknown>,
+  ): Promise<T> => {
+    const response = await fetchImpl(webAppUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      body: JSON.stringify({ action, payload }),
+    });
+
+    if (!response.ok) {
+      throw new ApiError(
+        'INTERNAL_ERROR',
+        `การเชื่อมต่อเซิร์ฟเวอร์ล้มเหลว (${response.status})`,
+      );
+    }
+
+    const result = (await response.json()) as ApiResponse<T>;
+    if (!result.ok) {
+      throw new ApiError(result.error.code, result.error.message);
+    }
+    return result.data;
+  };
+
+  return {
+    login(input) {
+      return invoke<LoginResult>('login', { ...input });
+    },
+    getSession(token) {
+      return invoke<AuthenticatedUser>('getSession', { token });
+    },
+    async logout(token) {
+      await invoke<null>('logout', { token });
+    },
+    async changePassword(input) {
+      await invoke<null>('changePassword', { ...input });
+    },
+  };
+}
