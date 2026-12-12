@@ -1,4 +1,5 @@
 export type AccountRole = 'admin' | 'teacher';
+export type AccountStatus = 'active' | 'disabled';
 
 export const AUTH_LIMITS = {
   SESSION_DURATION_MS: 12 * 60 * 60 * 1000,
@@ -18,12 +19,33 @@ export interface LoginResult {
   account: AuthenticatedAccount;
 }
 
+export interface TeacherAccountSummary {
+  id: string;
+  username: string;
+  fullName: string;
+  status: AccountStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BulkTeacherRowInput {
+  username: string;
+  fullName: string;
+  password: string;
+  status?: AccountStatus;
+}
+
+export interface BulkImportResult {
+  importedCount: number;
+}
+
 export type ApiErrorCode =
   | 'UNAUTHORIZED'
   | 'FORBIDDEN'
   | 'INVALID_CREDENTIALS'
   | 'ACCOUNT_DISABLED'
   | 'VALIDATION_ERROR'
+  | 'CONFLICT'
   | 'NOT_FOUND'
   | 'INTERNAL_ERROR';
 

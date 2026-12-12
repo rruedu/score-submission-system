@@ -92,6 +92,8 @@ export function App({ api }: AppProps) {
 
   return (
     <DashboardShell
+      api={api}
+      token={session.token}
       account={session.account}
       onChangePassword={handleChangePassword}
       onLogout={handleLogout}

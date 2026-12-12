@@ -3,7 +3,9 @@ import {
   type ApiClient,
   type ApiResponse,
   type AuthenticatedAccount,
+  type BulkImportResult,
   type LoginResult,
+  type TeacherAccountSummary,
 } from '@shared/index.js';
 
 export function createHttpApiClient(
@@ -48,6 +50,22 @@ export function createHttpApiClient(
     },
     async changePassword(input) {
       await invoke<null>('changePassword', { ...input });
+    },
+
+    listTeachers(token) {
+      return invoke<TeacherAccountSummary[]>('listTeachers', { token });
+    },
+    createTeacher(input) {
+      return invoke<TeacherAccountSummary>('createTeacher', { ...input });
+    },
+    updateTeacher(input) {
+      return invoke<TeacherAccountSummary>('updateTeacher', { ...input });
+    },
+    async resetTeacherPassword(input) {
+      await invoke<null>('resetTeacherPassword', { ...input });
+    },
+    bulkImportTeachers(input) {
+      return invoke<BulkImportResult>('bulkImportTeachers', { ...input });
     },
   };
 }

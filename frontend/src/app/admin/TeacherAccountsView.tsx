@@ -1,0 +1,427 @@
+import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import {
+  AUTH_LIMITS,
+  type AccountStatus,
+  type ApiClient,
+  type BulkTeacherRowInput,
+  type TeacherAccountSummary,
+} from '@shared/index.js';
+import { parseSpreadsheetFile } from '../../utils/spreadsheet.js';
+import { getErrorMessage } from '../errors.js';
+
+interface TeacherAccountsViewProps {
+  api: ApiClient;
+  token: string;
+}
+
+interface ParsedTeacherPreviewRow {
+  rowNumber: number;
+  username: string;
+  fullName: string;
+  password: string;
+  status: AccountStatus;
+  error: string | null;
+}
+
+export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
+  const [teachers, setTeachers] = useState<TeacherAccountSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  const [username, setUsername] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [initialPassword, setInitialPassword] = useState('');
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editFullName, setEditFullName] = useState('');
+  const [resettingId, setResettingId] = useState<string | null>(null);
+  const [resetPasswordValue, setResetPasswordValue] = useState('');
+
+  const [previewRows, setPreviewRows] = useState<ParsedTeacherPreviewRow[]>([]);
+
+  const loadTeachers = useCallback(async () => {
+    setLoading(true);
+    setErrorMessage(null);
+    try {
+      const list = await api.listTeachers(token);
+      setTeachers(list);
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, 'โหลดรายชื่อครูไม่สำเร็จ'));
+    } finally {
+      setLoading(false);
+    }
+  }, [api, token]);
+
+  useEffect(() => {
+    void loadTeachers();
+  }, [loadTeachers]);
+
+  const handleCreate = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      await api.createTeacher({
+        token,
+        username,
+        fullName,
+        initialPassword,
+      });
+      setUsername('');
+      setFullName('');
+      setInitialPassword('');
+      setStatusMessage('เพิ่มบัญชีครูเรียบร้อยแล้ว');
+      await loadTeachers();
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, 'ไม่สามารถเพิ่มบัญชีครูได้'));
+    }
+  };
+
+  const handleToggleStatus = async (teacher: TeacherAccountSummary) => {
+    setErrorMessage(null);
+    setStatusMessage(null);
+    const nextStatus: AccountStatus =
+      teacher.status === 'active' ? 'disabled' : 'active';
+    try {
+      await api.updateTeacher({
+        token,
+        teacherId: teacher.id,
+        fullName: teacher.fullName,
+        status: nextStatus,
+      });
+      await loadTeachers();
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, 'อัปเดตสถานะบัญชีครูไม่สำเร็จ'));
+    }
+  };
+
+  const handleSaveName = async (teacher: TeacherAccountSummary) => {
+    setErrorMessage(null);
+    try {
+      await api.updateTeacher({
+        token,
+        teacherId: teacher.id,
+        fullName: editFullName,
+        status: teacher.status,
+      });
+      setEditingId(null);
+      await loadTeachers();
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, 'แก้ไขชื่อครูไม่สำเร็จ'));
+    }
+  };
+
+  const handleResetPassword = async (teacherId: string) => {
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      await api.resetTeacherPassword({
+        token,
+        teacherId,
+        newPassword: resetPasswordValue,
+      });
+      setResettingId(null);
+      setResetPasswordValue('');
+      setStatusMessage('รีเซ็ตรหัสผ่านครูเรียบร้อยแล้ว');
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, 'รีเซ็ตรหัสผ่านไม่สำเร็จ'));
+    }
+  };
+
+  const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) {
+      return;
+    }
+    setErrorMessage(null);
+    setStatusMessage(null);
+
+    try {
+      const parsed = await parseSpreadsheetFile(file);
+      const existingUsernames = new Set(teachers.map((t) => t.username));
+      const seen = new Set<string>();
+
+      const preview: ParsedTeacherPreviewRow[] = parsed.rows.map((row) => {
+        const u = (row.cells.username ?? row.cells['ชื่อผู้ใช้'] ?? '').trim();
+        const f = (row.cells.fullName ?? row.cells.full_name ?? row.cells['ชื่อ-นามสกุล'] ?? '').trim();
+        const p = row.cells.password ?? row.cells['รหัสผ่าน'] ?? '';
+        const rawStatus = (row.cells.status ?? '').toLowerCase();
+        const status: AccountStatus = rawStatus === 'disabled' ? 'disabled' : 'active';
+
+        let error: string | null = null;
+        if (!u || !f) {
+          error = 'ข้อมูลชื่อผู้ใช้หรือชื่อ-นามสกุลไม่ครบ';
+        } else if (p.length < AUTH_LIMITS.MIN_PASSWORD_LENGTH) {
+          error = `รหัสผ่านต้องมีอย่างน้อย ${AUTH_LIMITS.MIN_PASSWORD_LENGTH} ตัวอักษร`;
+        } else if (existingUsernames.has(u)) {
+          error = `ชื่อผู้ใช้ "${u}" ซ้ำกับบัญชีที่มีอยู่`;
+        } else if (seen.has(u)) {
+          error = `ชื่อผู้ใช้ "${u}" ซ้ำกันในไฟล์`;
+        }
+        seen.add(u);
+
+        return {
+          rowNumber: row.rowNumber,
+          username: u,
+          fullName: f,
+          password: p,
+          status,
+          error,
+        };
+      });
+
+      setPreviewRows(preview);
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, 'ไม่สามารถอ่านไฟล์ได้'));
+    }
+  };
+
+  const validPreviewRows = previewRows.filter((row) => !row.error);
+  const hasPreviewErrors = previewRows.some((row) => Boolean(row.error));
+
+  const handleCommitBulkImport = async () => {
+    if (validPreviewRows.length === 0) {
+      return;
+    }
+    setErrorMessage(null);
+    setStatusMessage(null);
+    const rows: BulkTeacherRowInput[] = validPreviewRows.map((row) => ({
+      username: row.username,
+      fullName: row.fullName,
+      password: row.password,
+      status: row.status,
+    }));
+    try {
+      const res = await api.bulkImportTeachers({ token, rows });
+      setPreviewRows([]);
+      setStatusMessage(`นำเข้าบัญชีครูสำเร็จ ${res.importedCount} บัญชี`);
+      await loadTeachers();
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, 'นำเข้าบัญชีครูไม่สำเร็จ'));
+    }
+  };
+
+  return (
+    <div className="stack">
+      <section className="card">
+        <h2>จัดการบัญชีครู</h2>
+        {errorMessage && (
+          <div className="alert alert-error" role="alert">
+            {errorMessage}
+          </div>
+        )}
+        {statusMessage && (
+          <div className="alert alert-success" role="status">
+            {statusMessage}
+          </div>
+        )}
+
+        <form onSubmit={handleCreate} className="grid-form">
+          <label className="field">
+            <span>ชื่อผู้ใช้ครู</span>
+            <input
+              type="text"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              required
+            />
+          </label>
+          <label className="field">
+            <span>ชื่อ-นามสกุลครู</span>
+            <input
+              type="text"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              required
+            />
+          </label>
+          <label className="field">
+            <span>รหัสผ่านเริ่มต้น</span>
+            <input
+              type="password"
+              value={initialPassword}
+              onChange={(e) => setInitialPassword(e.target.value)}
+              required
+            />
+          </label>
+          <div className="form-action-end">
+            <button type="submit" className="btn-primary">
+              เพิ่มบัญชีครู
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section className="card">
+        <h3>นำเข้าบัญชีครูแบบไฟล์ (.xlsx / .csv)</h3>
+        <p className="subtitle">
+          คอลัมน์ที่รองรับ: <code>username</code>, <code>fullName</code>, <code>password</code>
+        </p>
+        <label className="field">
+          <span>นำเข้าไฟล์บัญชีครู (.xlsx / .csv)</span>
+          <input type="file" accept=".xlsx,.csv" onChange={handleFileChange} />
+        </label>
+
+        {previewRows.length > 0 && (
+          <div className="stack" style={{ marginTop: '1rem' }}>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>แถว</th>
+                  <th>ชื่อผู้ใช้</th>
+                  <th>ชื่อ-นามสกุล</th>
+                  <th>ผลการตรวจสอบ</th>
+                </tr>
+              </thead>
+              <tbody>
+                {previewRows.map((row) => (
+                  <tr key={row.rowNumber} className={row.error ? 'row-error' : ''}>
+                    <td>{row.rowNumber}</td>
+                    <td>{row.username}</td>
+                    <td>{row.fullName}</td>
+                    <td>{row.error ?? 'พร้อมนำเข้า'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="row-actions">
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={validPreviewRows.length === 0 || hasPreviewErrors}
+                onClick={() => void handleCommitBulkImport()}
+              >
+                ยืนยันนำเข้าบัญชีครู
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setPreviewRows([])}
+              >
+                ยกเลิกพรีวิว
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="card">
+        <h3>รายชื่อบัญชีครูทั้งหมด ({teachers.length})</h3>
+        {loading ? (
+          <p>กำลังโหลดข้อมูล...</p>
+        ) : teachers.length === 0 ? (
+          <p className="subtitle">ยังไม่มีบัญชีครูในระบบ</p>
+        ) : (
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>ชื่อผู้ใช้</th>
+                <th>ชื่อ-นามสกุล</th>
+                <th>สถานะ</th>
+                <th>จัดการ</th>
+              </tr>
+            </thead>
+            <tbody>
+              {teachers.map((teacher) => (
+                <tr key={teacher.id}>
+                  <td>{teacher.username}</td>
+                  <td>
+                    {editingId === teacher.id ? (
+                      <div className="row-actions">
+                        <input
+                          type="text"
+                          aria-label="แก้ไขชื่อ-นามสกุล"
+                          value={editFullName}
+                          onChange={(e) => setEditFullName(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="btn-primary"
+                          onClick={() => void handleSaveName(teacher)}
+                        >
+                          บันทึก
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() => setEditingId(null)}
+                        >
+                          ยกเลิก
+                        </button>
+                      </div>
+                    ) : (
+                      teacher.fullName
+                    )}
+                  </td>
+                  <td>
+                    <span
+                      className={
+                        teacher.status === 'active'
+                          ? 'badge badge-success'
+                          : 'badge badge-muted'
+                      }
+                    >
+                      {teacher.status === 'active' ? 'ใช้งานอยู่' : 'ปิดใช้งาน'}
+                    </span>
+                  </td>
+                  <td>
+                    <div className="row-actions">
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          setEditingId(teacher.id);
+                          setEditFullName(teacher.fullName);
+                        }}
+                      >
+                        แก้ไขชื่อ
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => void handleToggleStatus(teacher)}
+                      >
+                        {teacher.status === 'active' ? 'ปิดใช้งาน' : 'เปิดใช้งาน'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          setResettingId(
+                            resettingId === teacher.id ? null : teacher.id,
+                          );
+                          setResetPasswordValue('');
+                        }}
+                      >
+                        รีเซ็ตรหัส
+                      </button>
+                    </div>
+                    {resettingId === teacher.id && (
+                      <div className="row-actions" style={{ marginTop: '0.5rem' }}>
+                        <input
+                          type="password"
+                          aria-label="รหัสผ่านใหม่สำหรับครู"
+                          placeholder="รหัสผ่านใหม่ (>= 6 ตัวอักษร)"
+                          value={resetPasswordValue}
+                          onChange={(e) => setResetPasswordValue(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="btn-primary"
+                          onClick={() => void handleResetPassword(teacher.id)}
+                        >
+                          บันทึกรหัสผ่าน
+                        </button>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+    </div>
+  );
+}

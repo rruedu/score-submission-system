@@ -48,6 +48,51 @@ export function handleAction(
           newPassword: requireString(payload, 'newPassword'),
         });
         return { ok: true, data: null };
+
+      case 'listTeachers':
+        return {
+          ok: true,
+          data: backend.listTeachers(requireString(payload, 'token')),
+        };
+      case 'createTeacher':
+        return {
+          ok: true,
+          data: backend.createTeacher({
+            token: requireString(payload, 'token'),
+            username: requireString(payload, 'username'),
+            fullName: requireString(payload, 'fullName'),
+            initialPassword: requireString(payload, 'initialPassword'),
+          }),
+        };
+      case 'updateTeacher':
+        return {
+          ok: true,
+          data: backend.updateTeacher({
+            token: requireString(payload, 'token'),
+            teacherId: requireString(payload, 'teacherId'),
+            fullName: requireString(payload, 'fullName'),
+            status: payload.status === 'disabled' ? 'disabled' : 'active',
+          }),
+        };
+      case 'resetTeacherPassword':
+        backend.resetTeacherPassword({
+          token: requireString(payload, 'token'),
+          teacherId: requireString(payload, 'teacherId'),
+          newPassword: requireString(payload, 'newPassword'),
+        });
+        return { ok: true, data: null };
+      case 'bulkImportTeachers':
+        if (!Array.isArray(payload.rows)) {
+          throw new ApiError('VALIDATION_ERROR', 'Missing or invalid field: rows');
+        }
+        return {
+          ok: true,
+          data: backend.bulkImportTeachers({
+            token: requireString(payload, 'token'),
+            rows: payload.rows,
+          }),
+        };
+
       default:
         throw new ApiError('NOT_FOUND', `Unknown action: ${envelope.action}`);
     }

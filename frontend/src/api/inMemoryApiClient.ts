@@ -4,6 +4,7 @@ import {
   type AccountRole,
   type ApiClient,
   type AuthenticatedAccount,
+  type TeacherAccountSummary,
 } from '@shared/index.js';
 
 export interface SeedAccount {
@@ -24,16 +25,28 @@ export function createInMemoryApiClient(
   options: InMemoryApiOptions = {},
 ): ApiClient {
   const now = options.now ?? (() => Date.now());
-  const accounts = new Map<string, SeedAccount & { active: boolean }>();
+  const nowIso = () => new Date(now()).toISOString();
+
+  const accounts = new Map<
+    string,
+    SeedAccount & { active: boolean; createdAt: string; updatedAt: string }
+  >();
   for (const account of seedAccounts) {
+    const timestamp = nowIso();
     accounts.set(account.username, {
       ...account,
       active: account.active ?? true,
+      createdAt: timestamp,
+      updatedAt: timestamp,
     });
   }
 
   const sessions = new Map<string, { username: string; expiresAtMs: number }>();
-  let tokenCounter = 0;
+  let idCounter = 0;
+  const nextId = (prefix: string) => {
+    idCounter += 1;
+    return `${prefix}_${idCounter}`;
+  };
 
   const requireAccountByToken = (token: string) => {
     const session = sessions.get(token);
@@ -55,12 +68,44 @@ export function createInMemoryApiClient(
     return account;
   };
 
+  const requireAdmin = (token: string) => {
+    const account = requireAccountByToken(token);
+    if (account.role !== 'admin') {
+      throw new ApiError('FORBIDDEN', 'เฉพาะแอดมินเท่านั้นที่ดำเนินการนี้ได้');
+    }
+    return account;
+  };
+
   const toAccount = (account: SeedAccount): AuthenticatedAccount => ({
     id: account.id,
     username: account.username,
     fullName: account.fullName,
     role: account.role,
   });
+
+  const toTeacherSummary = (
+    account: SeedAccount & {
+      active: boolean;
+      createdAt: string;
+      updatedAt: string;
+    },
+  ): TeacherAccountSummary => ({
+    id: account.id,
+    username: account.username,
+    fullName: account.fullName,
+    status: account.active ? 'active' : 'disabled',
+    createdAt: account.createdAt,
+    updatedAt: account.updatedAt,
+  });
+
+  const findAccountById = (id: string) => {
+    for (const acc of accounts.values()) {
+      if (acc.id === id) {
+        return acc;
+      }
+    }
+    return undefined;
+  };
 
   return {
     async login(input) {
@@ -71,8 +116,7 @@ export function createInMemoryApiClient(
       if (!account.active) {
         throw new ApiError('ACCOUNT_DISABLED', 'บัญชีนี้ถูกปิดการใช้งาน');
       }
-      tokenCounter += 1;
-      const token = `mem_token_${tokenCounter}`;
+      const token = nextId('mem_token');
       const expiresAtMs = now() + AUTH_LIMITS.SESSION_DURATION_MS;
       sessions.set(token, { username: account.username, expiresAtMs });
       return {
@@ -102,6 +146,114 @@ export function createInMemoryApiClient(
         );
       }
       account.password = input.newPassword;
+      account.updatedAt = nowIso();
+    },
+
+    async listTeachers(token) {
+      requireAdmin(token);
+      return [...accounts.values()]
+        .filter((acc) => acc.role === 'teacher')
+        .map(toTeacherSummary);
+    },
+
+    async createTeacher(input) {
+      requireAdmin(tokenOrThrow(input.token));
+      const username = input.username.trim();
+      const fullName = input.fullName.trim();
+      if (!username || !fullName) {
+        throw new ApiError('VALIDATION_ERROR', 'กรุณากรอกชื่อผู้ใช้และชื่อ-นามสกุลครู');
+      }
+      if (input.initialPassword.length < AUTH_LIMITS.MIN_PASSWORD_LENGTH) {
+        throw new ApiError(
+          'VALIDATION_ERROR',
+          `รหัสผ่านต้องมีอย่างน้อย ${AUTH_LIMITS.MIN_PASSWORD_LENGTH} ตัวอักษร`,
+        );
+      }
+      if (accounts.has(username)) {
+        throw new ApiError('CONFLICT', `ชื่อผู้ใช้ "${username}" มีอยู่ในระบบแล้ว`);
+      }
+      const timestamp = nowIso();
+      const record = {
+        id: nextId('teacher'),
+        username,
+        password: input.initialPassword,
+        fullName,
+        role: 'teacher' as const,
+        active: true,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      };
+      accounts.set(username, record);
+      return toTeacherSummary(record);
+    },
+
+    async updateTeacher(input) {
+      requireAdmin(input.token);
+      const target = findAccountById(input.teacherId);
+      if (!target || target.role !== 'teacher') {
+        throw new ApiError('NOT_FOUND', 'ไม่พบบัญชีครูที่ต้องการแก้ไข');
+      }
+      target.fullName = input.fullName.trim();
+      target.active = input.status !== 'disabled';
+      target.updatedAt = nowIso();
+      if (!target.active) {
+        for (const [token, session] of sessions.entries()) {
+          if (session.username === target.username) {
+            sessions.delete(token);
+          }
+        }
+      }
+      return toTeacherSummary(target);
+    },
+
+    async resetTeacherPassword(input) {
+      requireAdmin(input.token);
+      if (input.newPassword.length < AUTH_LIMITS.MIN_PASSWORD_LENGTH) {
+        throw new ApiError(
+          'VALIDATION_ERROR',
+          `รหัสผ่านต้องมีอย่างน้อย ${AUTH_LIMITS.MIN_PASSWORD_LENGTH} ตัวอักษร`,
+        );
+      }
+      const target = findAccountById(input.teacherId);
+      if (!target || target.role !== 'teacher') {
+        throw new ApiError('NOT_FOUND', 'ไม่พบบัญชีครู');
+      }
+      target.password = input.newPassword;
+      target.updatedAt = nowIso();
+    },
+
+    async bulkImportTeachers(input) {
+      requireAdmin(input.token);
+      const seen = new Set<string>();
+      const prepared = input.rows.map((row) => {
+        const username = row.username.trim();
+        const fullName = row.fullName.trim();
+        if (!username || !fullName || row.password.length < AUTH_LIMITS.MIN_PASSWORD_LENGTH) {
+          throw new ApiError('VALIDATION_ERROR', 'ข้อมูลนำเข้าครูไม่ถูกต้อง');
+        }
+        if (accounts.has(username) || seen.has(username)) {
+          throw new ApiError('CONFLICT', `ชื่อผู้ใช้ "${username}" ซ้ำในระบบหรือในไฟล์`);
+        }
+        seen.add(username);
+        return {
+          id: nextId('teacher'),
+          username,
+          password: row.password,
+          fullName,
+          role: 'teacher' as const,
+          active: row.status !== 'disabled',
+          createdAt: nowIso(),
+          updatedAt: nowIso(),
+        };
+      });
+      for (const rec of prepared) {
+        accounts.set(rec.username, rec);
+      }
+      return { importedCount: prepared.length };
     },
   };
+}
+
+function tokenOrThrow(token: string): string {
+  return token;
 }
