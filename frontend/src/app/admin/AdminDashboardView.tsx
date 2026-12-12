@@ -18,6 +18,7 @@ import { useAcademicTerms } from '../useAcademicTerms.js';
 interface AdminDashboardViewProps {
   api: ApiClient;
   token: string;
+  onGoToTerms?: () => void;
 }
 
 const SUBMISSION_STATUS_LABELS: Record<SubmissionStatus, string> = {
@@ -26,7 +27,11 @@ const SUBMISSION_STATUS_LABELS: Record<SubmissionStatus, string> = {
   submitted: 'ส่งแล้ว',
 };
 
-export function AdminDashboardView({ api, token }: AdminDashboardViewProps) {
+export function AdminDashboardView({
+  api,
+  token,
+  onGoToTerms,
+}: AdminDashboardViewProps) {
   const { terms, selectedTermId, setSelectedTermId, termsLoading, termsError } =
     useAcademicTerms(api, token);
   const [dashboard, setDashboard] = useState<AdminDashboardData | null>(null);
@@ -184,6 +189,36 @@ export function AdminDashboardView({ api, token }: AdminDashboardViewProps) {
     }
   };
 
+  if (terms.length === 0 && !termsLoading && !loading) {
+    return (
+      <section className="card">
+        <h2>แดชบอร์ดและส่งออกข้อมูล</h2>
+        {errorMessage ? (
+          <div className="alert alert-error" role="alert">
+            {errorMessage}
+          </div>
+        ) : (
+          <div className="stack">
+            <p className="subtitle">
+              ยังไม่มีภาคเรียนในระบบ กรุณาสร้างภาคเรียนในเมนู &quot;ภาคเรียนและช่วงคะแนน&quot; ก่อน
+            </p>
+            {onGoToTerms && (
+              <div>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={onGoToTerms}
+                >
+                  ไปสร้างภาคเรียน
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+    );
+  }
+
   return (
     <div className="stack">
       <section className="card">
@@ -325,7 +360,37 @@ export function AdminDashboardView({ api, token }: AdminDashboardViewProps) {
               <tbody>
                 {filteredItems.map(({ assignment, completionByPeriod }) => {
                   const globalControls = dashboard?.term.periodControls ?? [];
-                  return (
+                  if (terms.length === 0 && !termsLoading && !loading) {
+    return (
+      <section className="card">
+        <h2>แดชบอร์ดและส่งออกข้อมูล</h2>
+        {errorMessage ? (
+          <div className="alert alert-error" role="alert">
+            {errorMessage}
+          </div>
+        ) : (
+          <div className="stack">
+            <p className="subtitle">
+              ยังไม่มีภาคเรียนในระบบ กรุณาสร้างภาคเรียนในเมนู &quot;ภาคเรียนและช่วงคะแนน&quot; ก่อน
+            </p>
+            {onGoToTerms && (
+              <div>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={onGoToTerms}
+                >
+                  ไปสร้างภาคเรียน
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  return (
                     <tr key={assignment.id}>
                       <td>
                         <strong>
@@ -345,7 +410,37 @@ export function AdminDashboardView({ api, token }: AdminDashboardViewProps) {
                         const isOverridden = Boolean(
                           assignment.overrideUnlocks[pk],
                         );
-                        return (
+                        if (terms.length === 0 && !termsLoading && !loading) {
+    return (
+      <section className="card">
+        <h2>แดชบอร์ดและส่งออกข้อมูล</h2>
+        {errorMessage ? (
+          <div className="alert alert-error" role="alert">
+            {errorMessage}
+          </div>
+        ) : (
+          <div className="stack">
+            <p className="subtitle">
+              ยังไม่มีภาคเรียนในระบบ กรุณาสร้างภาคเรียนในเมนู &quot;ภาคเรียนและช่วงคะแนน&quot; ก่อน
+            </p>
+            {onGoToTerms && (
+              <div>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={onGoToTerms}
+                >
+                  ไปสร้างภาคเรียน
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  return (
                           <td key={pk}>
                             <div>
                               <span

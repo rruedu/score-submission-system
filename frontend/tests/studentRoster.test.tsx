@@ -77,4 +77,32 @@ describe('Admin Central Student Roster UI', () => {
     await user.click(screen.getAllByRole('button', { name: 'ย้ายออก' })[0]!);
     expect(await screen.findByText('ย้ายออกแล้ว')).toBeInTheDocument();
   });
+
+  it('offers a direct button to go to Terms & Periods when no Academic Term exists yet', async () => {
+    const user = userEvent.setup();
+    const api = createInMemoryApiClient([
+      {
+        id: 'u-admin',
+        username: 'admin',
+        password: 'Password123!',
+        fullName: 'ฝ่ายวิชาการ',
+        role: 'admin',
+      },
+    ]);
+
+    render(<App api={api} />);
+    await user.type(screen.getByLabelText('ชื่อผู้ใช้'), 'admin');
+    await user.type(screen.getByLabelText('รหัสผ่าน'), 'Password123!');
+    await user.click(screen.getByRole('button', { name: 'เข้าสู่ระบบ' }));
+
+    await user.click(
+      await screen.findByRole('button', { name: 'ทะเบียนนักเรียนกลาง' }),
+    );
+
+    await user.click(
+      await screen.findByRole('button', { name: 'ไปสร้างภาคเรียน' }),
+    );
+
+    expect(await screen.findByLabelText('ปีการศึกษา')).toBeInTheDocument();
+  });
 });

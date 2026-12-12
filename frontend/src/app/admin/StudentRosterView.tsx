@@ -19,6 +19,7 @@ import { useAcademicTerms } from '../useAcademicTerms.js';
 interface StudentRosterViewProps {
   api: ApiClient;
   token: string;
+  onGoToTerms?: () => void;
 }
 
 interface ParsedStudentPreviewRow {
@@ -32,7 +33,11 @@ interface ParsedStudentPreviewRow {
   error: string | null;
 }
 
-export function StudentRosterView({ api, token }: StudentRosterViewProps) {
+export function StudentRosterView({
+  api,
+  token,
+  onGoToTerms,
+}: StudentRosterViewProps) {
   const { terms, selectedTermId, setSelectedTermId, termsLoading, termsError } =
     useAcademicTerms(api, token);
   const [allStudents, setAllStudents] = useState<StudentRecord[]>([]);
@@ -271,7 +276,29 @@ export function StudentRosterView({ api, token }: StudentRosterViewProps) {
     return (
       <section className="card">
         <h2>ทะเบียนนักเรียนกลาง</h2>
-        <p className="subtitle">กรุณาสร้างภาคเรียนในเมนู "ภาคเรียนและช่วงคะแนน" ก่อน</p>
+        {errorMessage ? (
+          <div className="alert alert-error" role="alert">
+            {errorMessage}
+          </div>
+        ) : (
+          <div className="stack">
+            <p className="subtitle">
+              ยังไม่มีภาคเรียนในระบบ กรุณาสร้างภาคเรียนในเมนู &quot;ภาคเรียนและช่วงคะแนน&quot; ก่อน
+              จึงจะเพิ่มหรือนำเข้านักเรียนได้
+            </p>
+            {onGoToTerms && (
+              <div>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={onGoToTerms}
+                >
+                  ไปสร้างภาคเรียน
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </section>
     );
   }

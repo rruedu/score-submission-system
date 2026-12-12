@@ -84,10 +84,22 @@ export function DashboardShell({
       return <TermsAndPeriodsView api={api} token={token} />;
     }
     if (account.role === 'admin' && activeSection === 'students') {
-      return <StudentRosterView api={api} token={token} />;
+      return (
+        <StudentRosterView
+          api={api}
+          token={token}
+          onGoToTerms={() => navigateTo('terms')}
+        />
+      );
     }
     if (account.role === 'admin' && activeSection === 'dashboard') {
-      return <AdminDashboardView api={api} token={token} />;
+      return (
+        <AdminDashboardView
+          api={api}
+          token={token}
+          onGoToTerms={() => navigateTo('terms')}
+        />
+      );
     }
     if (account.role === 'teacher' && activeSection === 'assignments') {
       return (

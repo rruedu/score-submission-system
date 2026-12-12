@@ -161,7 +161,13 @@ export function TeacherAssignmentsView({
     return (
       <section className="card">
         <h2>รายวิชาที่สอน</h2>
-        <p className="subtitle">ยังไม่มีภาคเรียนในระบบ กรุณาติดต่อแอดมิน</p>
+        {errorMessage ? (
+          <div className="alert alert-error" role="alert">
+            {errorMessage}
+          </div>
+        ) : (
+          <p className="subtitle">ยังไม่มีภาคเรียนในระบบ กรุณาติดต่อแอดมิน</p>
+        )}
       </section>
     );
   }
