@@ -1107,7 +1107,7 @@ body {
 
 .student-report-title {
   margin: 0;
-  font-size: 1.45rem;
+  font-size: 1rem;
   font-weight: 700;
 }
 
@@ -1115,7 +1115,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
-  font-size: 1.02rem;
+  font-size: 0.98rem;
   width: 100%;
   margin-top: 0.25rem;
 }
