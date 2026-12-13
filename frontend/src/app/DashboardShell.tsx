@@ -30,7 +30,10 @@ import { StudentRosterView } from './admin/StudentRosterView.js';
 import { TeacherAccountsView } from './admin/TeacherAccountsView.js';
 import { TermsAndPeriodsView } from './admin/TermsAndPeriodsView.js';
 import { ScoreEntryGridView } from './teacher/ScoreEntryGridView.js';
-import { ScoreReportView } from './teacher/ScoreReportView.js';
+import {
+  ScoreReportView,
+  type ScoreReportTab,
+} from './teacher/ScoreReportView.js';
 import { TeacherAssignmentsView } from './teacher/TeacherAssignmentsView.js';
 
 interface DashboardShellProps {
@@ -49,6 +52,7 @@ type AdminSection =
   | 'terms'
   | 'students'
   | 'dashboard'
+  | 'reports'
   | 'school'
   | 'password';
 
@@ -69,6 +73,7 @@ const ADMIN_NAV: readonly NavEntry[] = [
   { id: 'terms', label: 'ภาคเรียนและช่วงคะแนน', iconClass: 'nav-icon-pink', Icon: CalendarCheckIcon },
   { id: 'students', label: 'ทะเบียนนักเรียนกลาง', iconClass: 'nav-icon-violet', Icon: StudentsIcon },
   { id: 'dashboard', label: 'แดชบอร์ดและส่งออกข้อมูล', iconClass: 'nav-icon-emerald', Icon: ChartPieIcon },
+  { id: 'reports', label: 'พิมพ์รายงานคะแนน', iconClass: 'nav-icon-emerald', Icon: PrinterIcon },
   { id: 'school', label: 'ตั้งค่าโรงเรียน', iconClass: 'nav-icon-amber', Icon: BuildingSchoolIcon },
 ];
 
@@ -89,6 +94,7 @@ export function DashboardShell({
   onLogout,
 }: DashboardShellProps) {
   const [activeSection, setActiveSection] = useState<DashboardSection>('home');
+  const [reportTab, setReportTab] = useState<ScoreReportTab>('student');
   const [selectedAssignmentId, setSelectedAssignmentId] = useState<
     string | undefined
   >(undefined);
@@ -128,9 +134,15 @@ export function DashboardShell({
     );
   };
 
-  const navigateTo = async (nextSection: DashboardSection) => {
+  const navigateTo = async (
+    nextSection: DashboardSection,
+    options?: { reportTab?: ScoreReportTab },
+  ) => {
     if (nextSection !== 'scores' && !(await confirmLeaveIfUnsaved())) {
       return;
+    }
+    if (nextSection === 'reports') {
+      setReportTab(options?.reportTab ?? 'student');
     }
     setActiveSection(nextSection);
     setMobileNavOpen(false);
@@ -207,7 +219,7 @@ export function DashboardShell({
           }}
           onOpenReport={(assignmentId) => {
             setSelectedAssignmentId(assignmentId);
-            void navigateTo('reports');
+            void navigateTo('reports', { reportTab: 'subject' });
           }}
         />
       );
@@ -222,11 +234,13 @@ export function DashboardShell({
         />
       );
     }
-    if (account.role === 'teacher' && activeSection === 'reports') {
+    if (activeSection === 'reports') {
       return (
         <ScoreReportView
           api={api}
           token={token}
+          role={account.role}
+          initialTab={reportTab}
           initialAssignmentId={selectedAssignmentId}
           schoolProfile={schoolProfile}
         />

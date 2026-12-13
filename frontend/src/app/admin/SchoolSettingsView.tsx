@@ -1,5 +1,9 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
-import type { ApiClient, SchoolProfile } from '@shared/index.js';
+import {
+  DEFAULT_DIRECTOR_TITLE,
+  type ApiClient,
+  type SchoolProfile,
+} from '@shared/index.js';
 import { resizeLogoImageToDataUrl } from '../../utils/imageResize.js';
 import {
   runWithPopup,
@@ -24,11 +28,17 @@ export function SchoolSettingsView({
   const [logoDataUrl, setLogoDataUrl] = useState<string | null>(
     schoolProfile.logoDataUrl,
   );
+  const [directorName, setDirectorName] = useState(schoolProfile.directorName);
+  const [directorTitle, setDirectorTitle] = useState(
+    schoolProfile.directorTitle || DEFAULT_DIRECTOR_TITLE,
+  );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
     setSchoolName(schoolProfile.schoolName);
     setLogoDataUrl(schoolProfile.logoDataUrl);
+    setDirectorName(schoolProfile.directorName);
+    setDirectorTitle(schoolProfile.directorTitle || DEFAULT_DIRECTOR_TITLE);
   }, [schoolProfile]);
 
   const handleLogoUpload = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -60,6 +70,8 @@ export function SchoolSettingsView({
           token,
           schoolName,
           logoDataUrl,
+          directorName,
+          directorTitle,
         }),
     });
     if (updated) {
@@ -71,7 +83,7 @@ export function SchoolSettingsView({
     <section className="card">
       <h2>ตั้งค่าโรงเรียน</h2>
       <p className="subtitle">
-        โลโก้และชื่อโรงเรียนจะแสดงบนหน้าเข้าสู่ระบบ แถบด้านบน และหัวรายงานคะแนนที่สั่งพิมพ์
+        โลโก้ ชื่อโรงเรียน และข้อมูลผู้อำนวยการจะแสดงบนหน้าเข้าสู่ระบบ แถบด้านบน หัวรายงานคะแนน และส่วนลงนามในใบแจ้งผลคะแนนรายบุคคล
       </p>
 
       {errorMessage && (
@@ -90,6 +102,27 @@ export function SchoolSettingsView({
             onChange={(e) => setSchoolName(e.target.value)}
           />
         </label>
+
+        <div className="grid-form">
+          <label className="field">
+            <span>ชื่อผู้อำนวยการโรงเรียน</span>
+            <input
+              type="text"
+              placeholder="เช่น นายสมชาย ใจดี (เว้นว่างได้หากต้องการเขียนมือ)"
+              value={directorName}
+              onChange={(e) => setDirectorName(e.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span>ตำแหน่งผู้ลงนาม</span>
+            <input
+              type="text"
+              placeholder={DEFAULT_DIRECTOR_TITLE}
+              value={directorTitle}
+              onChange={(e) => setDirectorTitle(e.target.value)}
+            />
+          </label>
+        </div>
 
         <div className="subcard">
           <div className="row-between">

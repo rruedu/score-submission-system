@@ -15,6 +15,7 @@
     "test:watch": "vitest",
     "build:frontend": "npm --workspace=frontend run build",
     "build:gas": "npm --workspace=gas run build",
+    "deploy:gas": "npm run build:gas && cd gas && clasp push -f && clasp deploy -i AKfycbz4fydxWyeQcnV_Qq0eoVd5od8_zK3qUzqxcD2pldA4i0CyPcDC2Ta2FL5tH_5EZ9gbxA",
     "build": "npm run typecheck && npm run build:frontend && npm run build:gas"
   },
   "devDependencies": {

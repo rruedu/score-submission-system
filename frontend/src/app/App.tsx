@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import type {
-  ApiClient,
-  AuthenticatedAccount,
-  SchoolProfile,
+import {
+  DEFAULT_DIRECTOR_TITLE,
+  type ApiClient,
+  type AuthenticatedAccount,
+  type SchoolProfile,
 } from '@shared/index.js';
 import {
   createCachingApiClient,
@@ -27,6 +28,8 @@ export function App({ api: rawApi }: AppProps) {
   const [schoolProfile, setSchoolProfile] = useState<SchoolProfile>({
     schoolName: '',
     logoDataUrl: null,
+    directorName: '',
+    directorTitle: DEFAULT_DIRECTOR_TITLE,
   });
   const [restoring, setRestoring] = useState(() =>
     Boolean(window.localStorage.getItem(SESSION_TOKEN_KEY)),

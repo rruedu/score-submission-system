@@ -75,6 +75,10 @@ describe('School Profile Logo, Placement, and SweetAlert2 Popups', () => {
     await user.click(await screen.findByRole('button', { name: 'ตั้งค่าโรงเรียน' }));
 
     await user.type(screen.getByLabelText('ชื่อโรงเรียน'), 'โรงเรียนรัฐราษฎร์อุปถัมภ์');
+    await user.type(screen.getByLabelText('ชื่อผู้อำนวยการโรงเรียน'), 'นายสมชาย ใจดี');
+    const titleInput = screen.getByLabelText('ตำแหน่งผู้ลงนาม');
+    await user.clear(titleInput);
+    await user.type(titleInput, 'ผู้อำนวยการโรงเรียนรัฐราษฎร์อุปถัมภ์');
 
     const svgLogo =
       '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="14" fill="#9333ea"/></svg>';
@@ -101,13 +105,19 @@ describe('School Profile Logo, Placement, and SweetAlert2 Popups', () => {
     expect(await screen.findByAltText('โลโก้โรงเรียน')).toBeInTheDocument();
     expect(screen.getByText('โรงเรียนรัฐราษฎร์อุปถัมภ์')).toBeInTheDocument();
 
-    // Teacher logs in -> Score Report header shows logo + school name
+    // Teacher logs in -> Default Student Score Report shows logo, school name, and director signature info
     await user.type(screen.getByLabelText('ชื่อผู้ใช้'), 'teacher1');
     await user.type(screen.getByLabelText('รหัสผ่าน'), 'Teacher123!');
     await user.click(screen.getByRole('button', { name: 'เข้าสู่ระบบ' }));
     await user.click(await screen.findByRole('button', { name: 'พิมพ์รายงานคะแนน' }));
 
-    expect(await screen.findByText(/รายงานผลคะแนนทั้งห้อง/)).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'ใบแจ้งผลคะแนนรายบุคคล' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('(นายสมชาย ใจดี)')).toBeInTheDocument();
+    expect(
+      screen.getByText('ผู้อำนวยการโรงเรียนรัฐราษฎร์อุปถัมภ์'),
+    ).toBeInTheDocument();
     expect(screen.getAllByAltText('โลโก้โรงเรียน').length).toBeGreaterThanOrEqual(2);
   });
 });

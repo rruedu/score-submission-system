@@ -5,7 +5,218 @@ import { createInMemoryApiClient } from '../src/api/inMemoryApiClient.js';
 import { App } from '../src/app/App.js';
 
 describe('Printable Score Reports UI', () => {
-  it('renders Class Summary and Individual Slips for Draft/Open/Locked visible periods while hiding Hidden periods and distinguishing 0 from blank', async () => {
+  it('renders all-subjects Student Score Reports for any Teacher and Admin with 4 signatures, advisor persistence, student filter, and unsubmitted warnings', async () => {
+    const user = userEvent.setup();
+    const api = createInMemoryApiClient([
+      {
+        id: 'u-admin',
+        username: 'admin',
+        password: 'Password123!',
+        fullName: 'ฝ่ายวิชาการ',
+        role: 'admin',
+      },
+      {
+        id: 'u-teacher-a',
+        username: 'teacherA',
+        password: 'Teacher123!',
+        fullName: 'ครูสมศรี วิทย์',
+        role: 'teacher',
+      },
+      {
+        id: 'u-teacher-b',
+        username: 'teacherB',
+        password: 'Teacher123!',
+        fullName: 'ครูสมชาย คณิต',
+        role: 'teacher',
+      },
+      {
+        id: 'u-advisor',
+        username: 'advisor1',
+        password: 'Teacher123!',
+        fullName: 'ครูที่ปรึกษา ห้อง 1',
+        role: 'teacher',
+      },
+    ]);
+
+    const adminAuth = await api.login({ username: 'admin', password: 'Password123!' });
+    await api.updateSchoolProfile({
+      token: adminAuth.token,
+      schoolName: 'โรงเรียนตัวอย่างวิทยา',
+      logoDataUrl: null,
+      directorName: 'นายประสิทธิ์ ผอ.',
+      directorTitle: 'ผู้อำนวยการโรงเรียนตัวอย่างวิทยา',
+    });
+    const term = await api.createTerm({
+      token: adminAuth.token,
+      academicYear: '2569',
+      termNumber: '1',
+      displayLabel: '1/2569',
+      activate: true,
+    });
+    const s1 = await api.upsertStudent({
+      token: adminAuth.token,
+      termId: term.id,
+      studentCode: '69001',
+      fullName: 'เด็กชายกิตติ',
+      gradeLevel: 'ม.1',
+      room: '1',
+      seatNumber: 1,
+      status: 'active',
+    });
+    const s2 = await api.upsertStudent({
+      token: adminAuth.token,
+      termId: term.id,
+      studentCode: '69002',
+      fullName: 'เด็กหญิงมานี',
+      gradeLevel: 'ม.1',
+      room: '1',
+      seatNumber: 2,
+      status: 'active',
+    });
+    await api.setGradingPeriodStatus({
+      token: adminAuth.token,
+      termId: term.id,
+      periodKey: 'pre_midterm',
+      status: 'open',
+    });
+    await api.setGradingPeriodStatus({
+      token: adminAuth.token,
+      termId: term.id,
+      periodKey: 'midterm',
+      status: 'locked',
+    });
+    await api.logout(adminAuth.token);
+
+    // Teacher A creates ว21101 (25/20/25/30) and enters 0 for s1 (Draft)
+    const authA = await api.login({ username: 'teacherA', password: 'Teacher123!' });
+    const sci = await api.createTeachingAssignment({
+      token: authA.token,
+      termId: term.id,
+      gradeLevel: 'ม.1',
+      room: '1',
+      subjectCode: 'ว21101',
+      subjectName: 'วิทยาศาสตร์ 1',
+      maxScores: { pre_midterm: 25, midterm: 20, post_midterm: 25, final: 30 },
+    });
+    await api.saveScoreBatch({
+      token: authA.token,
+      assignmentId: sci.id,
+      updates: [{ studentId: s1.id, periodKey: 'pre_midterm', value: 0 }],
+    });
+    await api.logout(authA.token);
+
+    // Teacher B creates ค21101 (30/0/40/30 -> midterm maxScore = 0!) and submits pre_midterm
+    const authB = await api.login({ username: 'teacherB', password: 'Teacher123!' });
+    const math = await api.createTeachingAssignment({
+      token: authB.token,
+      termId: term.id,
+      gradeLevel: 'ม.1',
+      room: '1',
+      subjectCode: 'ค21101',
+      subjectName: 'คณิตศาสตร์ 1',
+      maxScores: { pre_midterm: 30, midterm: 0, post_midterm: 40, final: 30 },
+    });
+    await api.saveScoreBatch({
+      token: authB.token,
+      assignmentId: math.id,
+      updates: [
+        { studentId: s1.id, periodKey: 'pre_midterm', value: 28 },
+        { studentId: s2.id, periodKey: 'pre_midterm', value: 24 },
+      ],
+    });
+    await api.submitGradingPeriod({
+      token: authB.token,
+      assignmentId: math.id,
+      periodKey: 'pre_midterm',
+    });
+    await api.logout(authB.token);
+
+    // Advisor (who teaches ZERO subjects) logs in and opens พิมพ์รายงานคะแนน
+    render(<App api={api} />);
+    await user.type(screen.getByLabelText('ชื่อผู้ใช้'), 'advisor1');
+    await user.type(screen.getByLabelText('รหัสผ่าน'), 'Teacher123!');
+    await user.click(screen.getByRole('button', { name: 'เข้าสู่ระบบ' }));
+    await user.click(await screen.findByRole('button', { name: 'พิมพ์รายงานคะแนน' }));
+
+    // 2 student A4 pages rendered by default (all students in ม.1/1)
+    const pages = await screen.findAllByRole('heading', {
+      name: 'ใบแจ้งผลคะแนนรายบุคคล',
+    });
+    expect(pages).toHaveLength(2);
+
+    // Hidden periods are never shown
+    expect(screen.queryByText(/หลังกลางภาค/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/ปลายภาค/)).not.toBeInTheDocument();
+
+    // Warning banner shows unsubmitted subjects
+    expect(screen.getByText(/แจ้งเตือนก่อนพิมพ์:/)).toBeInTheDocument();
+
+    // Check student 1 page: subjects sorted ค21101 before ว21101, 0/25 vs -/20, and maxScore=0 shows "-"
+    const firstPage = pages[0]!.closest('article')!;
+    const rows = within(firstPage).getAllByRole('row');
+    // Header + 2 subjects
+    expect(rows).toHaveLength(3);
+    expect(rows[1]).toHaveTextContent('ค21101');
+    expect(rows[1]).toHaveTextContent('ครูสมชาย คณิต');
+    expect(rows[1]).toHaveTextContent('28 / 30');
+    expect(rows[2]).toHaveTextContent('ว21101');
+    expect(rows[2]).toHaveTextContent('ครูสมศรี วิทย์');
+    expect(rows[2]).toHaveTextContent('0 / 25');
+    expect(rows[2]).toHaveTextContent('- / 20');
+    expect(rows[2]).toHaveTextContent('0 / 45');
+
+    // Fill 2 homeroom advisor names and verify all 4 signature blocks
+    await user.type(
+      screen.getByLabelText('ชื่อครูที่ปรึกษา (คนที่ 1)'),
+      'ครูที่ปรึกษา หนึ่ง',
+    );
+    await user.type(
+      screen.getByLabelText('ชื่อครูที่ปรึกษา (คนที่ 2)'),
+      'ครูที่ปรึกษา สอง',
+    );
+    expect(within(firstPage).getByText('(ครูที่ปรึกษา หนึ่ง)')).toBeInTheDocument();
+    expect(within(firstPage).getByText('(ครูที่ปรึกษา สอง)')).toBeInTheDocument();
+    expect(within(firstPage).getByText('(นายประสิทธิ์ ผอ.)')).toBeInTheDocument();
+    expect(
+      within(firstPage).getByText('ผู้อำนวยการโรงเรียนตัวอย่างวิทยา'),
+    ).toBeInTheDocument();
+    expect(within(firstPage).getByText('ผู้ปกครองนักเรียน')).toBeInTheDocument();
+    expect(within(firstPage).getByText(/วันที่รับทราบ/)).toBeInTheDocument();
+    expect(
+      within(firstPage).getByText(/ไม่ใช่เอกสารแสดงผลการเรียน \(ปพ\.1\)/),
+    ).toBeInTheDocument();
+
+    // Filter down to a single student
+    await user.selectOptions(
+      screen.getByLabelText('นักเรียนที่ต้องการพิมพ์'),
+      s2.id,
+    );
+    const filteredPages = screen.getAllByRole('heading', {
+      name: 'ใบแจ้งผลคะแนนรายบุคคล',
+    });
+    expect(filteredPages).toHaveLength(1);
+    expect(filteredPages[0]!.closest('article')).toHaveTextContent('เด็กหญิงมานี');
+
+    // Logout -> Admin logs in and can also open พิมพ์รายงานคะแนน directly
+    await user.click(screen.getByRole('button', { name: 'ออกจากระบบ' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'ยืนยันออกจากระบบ' }),
+    );
+    await user.type(await screen.findByLabelText('ชื่อผู้ใช้'), 'admin');
+    await user.type(screen.getByLabelText('รหัสผ่าน'), 'Password123!');
+    await user.click(screen.getByRole('button', { name: 'เข้าสู่ระบบ' }));
+    await user.click(await screen.findByRole('button', { name: 'พิมพ์รายงานคะแนน' }));
+
+    expect(
+      await screen.findAllByRole('heading', { name: 'ใบแจ้งผลคะแนนรายบุคคล' }),
+    ).toHaveLength(2);
+    // Persisted advisor names from localStorage are remembered for ม.1/1
+    expect(screen.getByLabelText('ชื่อครูที่ปรึกษา (คนที่ 1)')).toHaveValue(
+      'ครูที่ปรึกษา หนึ่ง',
+    );
+  });
+
+  it('keeps Subject Score Report (Class Summary and Individual Slips) accessible in the second tab and from Teaching Assignments', async () => {
     const user = userEvent.setup();
     const api = createInMemoryApiClient([
       {
@@ -94,7 +305,9 @@ describe('Printable Score Reports UI', () => {
     await user.type(screen.getByLabelText('รหัสผ่าน'), 'Teacher123!');
     await user.click(screen.getByRole('button', { name: 'เข้าสู่ระบบ' }));
 
-    await user.click(await screen.findByRole('button', { name: 'พิมพ์รายงานคะแนน' }));
+    // Clicking พิมพ์รายงาน from Teaching Assignments jumps directly to Subject Score Report tab
+    await user.click(await screen.findByRole('button', { name: 'รายวิชาที่สอน' }));
+    await user.click(await screen.findByRole('button', { name: 'พิมพ์รายงาน' }));
 
     expect(await screen.findByText(/รายงานผลคะแนนทั้งห้อง/)).toBeInTheDocument();
     expect(screen.queryByText(/หลังกลางภาค/)).not.toBeInTheDocument();

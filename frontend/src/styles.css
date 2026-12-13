@@ -801,6 +801,12 @@ body {
   border: 1px solid #f5d0fe;
 }
 
+.alert-warning {
+  background-color: #fffbeb;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
 /* Badges */
 .badge {
   display: inline-flex;
@@ -1061,6 +1067,102 @@ body {
   font-size: 0.92rem;
 }
 
+/* All-subjects Student Score Report (1 student per A4 portrait page) */
+.student-report-pages {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.student-report-page {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.student-report-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.25rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1.5px solid #334155;
+}
+
+.student-report-header .report-school-banner {
+  justify-content: center;
+  margin-bottom: 0.15rem;
+}
+
+.student-report-title {
+  margin: 0;
+  font-size: 1.45rem;
+  font-weight: 700;
+}
+
+.student-report-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  font-size: 1.02rem;
+  width: 100%;
+  margin-top: 0.25rem;
+}
+
+.student-report-table th,
+.student-report-table td {
+  padding: 0.35rem 0.5rem;
+  font-size: 0.98rem;
+}
+
+.student-report-table .score-col {
+  text-align: center;
+  white-space: nowrap;
+}
+
+.student-report-note {
+  margin: 0.25rem 0 0 0;
+  font-size: 0.92rem;
+  color: #334155;
+}
+
+.student-report-signatures {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 1.75rem 1.5rem;
+  margin-top: 1.75rem;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.signature-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.2rem;
+  font-size: 0.98rem;
+  line-height: 1.45;
+}
+
+.signature-line {
+  white-space: nowrap;
+}
+
+.signature-name {
+  white-space: nowrap;
+}
+
+.signature-role {
+  font-weight: 600;
+}
+
+.signature-date {
+  margin-top: 0.1rem;
+  font-size: 0.92rem;
+}
+
 /* SweetAlert2 EDU FLOW theme */
 .swal2-popup {
   font-family: var(--font-ui) !important;
@@ -1194,5 +1296,29 @@ body {
   .slips-grid {
     grid-template-columns: repeat(2, 1fr);
     gap: 0.75rem;
+  }
+
+  .student-report-pages {
+    display: block;
+    gap: 0;
+  }
+
+  .student-report-page {
+    break-after: page;
+    page-break-after: always;
+    min-height: 0;
+  }
+
+  .student-report-page:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  .student-report-header {
+    border-bottom-color: #000000 !important;
+  }
+
+  .student-report-note {
+    color: #000000 !important;
   }
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   GRADING_PERIOD_LABELS,
+  type AccountRole,
   type ApiClient,
   type GradingPeriodKey,
   type SchoolProfile,
@@ -12,12 +13,17 @@ import { showSuccessToast, withColdLoadingPopup } from '../../utils/popup.js';
 import { sumVisibleScores } from '../../utils/scoreSummary.js';
 import { LoadingCard, RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
 import { getErrorMessage } from '../errors.js';
+import { StudentScoreReportPanel } from '../reports/StudentScoreReportPanel.js';
 import { SchoolBrandBlock, SchoolLogoImg } from '../SchoolBrandHeader.js';
 import { useAcademicTerms } from '../useAcademicTerms.js';
+
+export type ScoreReportTab = 'student' | 'subject';
 
 interface ScoreReportViewProps {
   api: ApiClient;
   token: string;
+  role: AccountRole;
+  initialTab?: ScoreReportTab;
   initialAssignmentId?: string;
   schoolProfile: SchoolProfile;
 }
@@ -31,9 +37,92 @@ function formatReportScore(value: number | null | undefined): string {
 export function ScoreReportView({
   api,
   token,
+  role,
+  initialTab = 'student',
   initialAssignmentId,
   schoolProfile,
 }: ScoreReportViewProps) {
+  const [activeTab, setActiveTab] = useState<ScoreReportTab>(() =>
+    role === 'admin' ? 'student' : initialTab,
+  );
+
+  useEffect(() => {
+    if (role === 'admin') {
+      setActiveTab('student');
+    } else {
+      setActiveTab(initialTab);
+    }
+  }, [role, initialTab]);
+
+  if (role === 'admin') {
+    return (
+      <StudentScoreReportPanel
+        api={api}
+        token={token}
+        schoolProfile={schoolProfile}
+      />
+    );
+  }
+
+  return (
+    <div className="stack">
+      <section className="card no-print report-tab-card">
+        <div className="row-between">
+          <h2 style={{ margin: 0 }}>พิมพ์รายงานคะแนน</h2>
+          <div className="row-actions" role="tablist" aria-label="ประเภทรายงานคะแนน">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'student'}
+              className={activeTab === 'student' ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => setActiveTab('student')}
+            >
+              ใบแจ้งผลคะแนนรายบุคคล (รวมทุกรายวิชา)
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'subject'}
+              className={activeTab === 'subject' ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => setActiveTab('subject')}
+            >
+              รายงานคะแนนรายวิชาที่สอน
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {activeTab === 'student' ? (
+        <StudentScoreReportPanel
+          api={api}
+          token={token}
+          schoolProfile={schoolProfile}
+        />
+      ) : (
+        <SubjectScoreReportPanel
+          api={api}
+          token={token}
+          initialAssignmentId={initialAssignmentId}
+          schoolProfile={schoolProfile}
+        />
+      )}
+    </div>
+  );
+}
+
+interface SubjectScoreReportPanelProps {
+  api: ApiClient;
+  token: string;
+  initialAssignmentId?: string;
+  schoolProfile: SchoolProfile;
+}
+
+function SubjectScoreReportPanel({
+  api,
+  token,
+  initialAssignmentId,
+  schoolProfile,
+}: SubjectScoreReportPanelProps) {
   const {
     terms,
     selectedTermId,
@@ -231,7 +320,7 @@ export function ScoreReportView({
       <section className="card no-print">
         <div className="row-between">
           <div className="row-actions" style={{ alignItems: 'center' }}>
-            <h2>พิมพ์รายงานคะแนน</h2>
+            <h3 style={{ margin: 0 }}>รายงานคะแนนรายวิชาที่สอน</h3>
             <RefreshingPill visible={refreshing} />
           </div>
           <div className="row-actions" style={{ alignItems: 'flex-end' }}>

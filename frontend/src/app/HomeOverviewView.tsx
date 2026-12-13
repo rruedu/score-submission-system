@@ -60,6 +60,13 @@ const ADMIN_SHORTCUTS = [
     Icon: ChartPieIcon,
   },
   {
+    section: 'reports' as const,
+    title: 'พิมพ์ใบแจ้งผลคะแนนรายบุคคล',
+    description: 'เลือกห้องเรียนเพื่อพิมพ์คะแนนรวมทุกรายวิชาของนักเรียนแต่ละคนสำหรับรายงานผู้ปกครอง',
+    accent: 'shortcut-icon-emerald',
+    Icon: PrinterIcon,
+  },
+  {
     section: 'teachers' as const,
     title: 'สร้างและจัดการบัญชีครู',
     description: 'สร้างบัญชีครู นำเข้าข้อมูลครู และรีเซ็ตรหัสผ่าน',
@@ -93,7 +100,7 @@ const TEACHER_SHORTCUTS = [
   {
     section: 'reports' as const,
     title: 'ดูพรีวิวและพิมพ์รายงานคะแนน',
-    description: 'ดูพรีวิวกระดาษ A4 และสั่งพิมพ์สรุปทั้งห้องหรือใบแจ้งคะแนนรายบุคคล',
+    description: 'พิมพ์ใบแจ้งผลคะแนนรายบุคคลรวมทุกรายวิชา (รายห้อง) หรือรายงานคะแนนรายวิชาที่สอน',
     accent: 'shortcut-icon-emerald',
     Icon: PrinterIcon,
   },

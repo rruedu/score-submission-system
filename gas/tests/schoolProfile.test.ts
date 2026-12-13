@@ -1,4 +1,7 @@
-import { SCHOOL_LOGO_MAX_DATA_URL_LENGTH } from '@shared/index.js';
+import {
+  DEFAULT_DIRECTOR_TITLE,
+  SCHOOL_LOGO_MAX_DATA_URL_LENGTH,
+} from '@shared/index.js';
 import { describe, expect, it } from 'vitest';
 import { createBackend } from '../src/backend.js';
 import { createInMemorySheetStore, SHEET_HEADERS } from '../src/sheetStore.js';
@@ -59,6 +62,8 @@ describe('School Profile Settings API', () => {
     expect(backend.getSchoolProfile()).toEqual({
       schoolName: '',
       logoDataUrl: null,
+      directorName: '',
+      directorTitle: DEFAULT_DIRECTOR_TITLE,
     });
   });
 
@@ -94,10 +99,14 @@ describe('School Profile Settings API', () => {
       token: adminToken,
       schoolName: 'โรงเรียนรัฐราษฎร์อุปถัมภ์',
       logoDataUrl: sampleLogo,
+      directorName: 'นายสมชาย ใจดี',
+      directorTitle: 'ผู้อำนวยการโรงเรียนรัฐราษฎร์อุปถัมภ์',
     });
     expect(saved).toEqual({
       schoolName: 'โรงเรียนรัฐราษฎร์อุปถัมภ์',
       logoDataUrl: sampleLogo,
+      directorName: 'นายสมชาย ใจดี',
+      directorTitle: 'ผู้อำนวยการโรงเรียนรัฐราษฎร์อุปถัมภ์',
     });
     expect(backend.getSchoolProfile()).toEqual(saved);
 
@@ -105,8 +114,12 @@ describe('School Profile Settings API', () => {
       token: adminToken,
       schoolName: 'โรงเรียนรัฐราษฎร์อุปถัมภ์',
       logoDataUrl: null,
+      directorName: '  ',
+      directorTitle: '  ',
     });
     expect(cleared.logoDataUrl).toBeNull();
+    expect(cleared.directorName).toBe('');
+    expect(cleared.directorTitle).toBe(DEFAULT_DIRECTOR_TITLE);
     expect(
       store.getRows('AuditLogs').some((r) => r.action_type === 'UPDATE_SCHOOL_SETTINGS'),
     ).toBe(true);

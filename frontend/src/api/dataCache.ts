@@ -30,6 +30,12 @@ export const cacheKeys = {
     `${token}::detail::${assignmentId}`,
   adminDashboard: (token: string, termId: string) =>
     `${token}::dashboard::${termId}`,
+  roomScoreReport: (
+    token: string,
+    termId: string,
+    gradeLevel: string,
+    room: string,
+  ) => `${token}::roomReport::${termId}::${gradeLevel}::${room}`,
 };
 
 export function peekCached<T>(api: ApiClient, key: string): T | undefined {
@@ -123,7 +129,11 @@ export function createCachingApiClient(base: ApiClient): ApiClient {
 
     async updateTeacher(input) {
       const result = await base.updateTeacher(input);
-      invalidateCachePrefixes(cachedApi, input.token, ['teachers', 'dashboard']);
+      invalidateCachePrefixes(cachedApi, input.token, [
+        'teachers',
+        'dashboard',
+        'roomReport',
+      ]);
       return result;
     },
 
@@ -150,6 +160,7 @@ export function createCachingApiClient(base: ApiClient): ApiClient {
         'assignments',
         'detail',
         'dashboard',
+        'roomReport',
       ]);
       return result;
     },
@@ -161,6 +172,7 @@ export function createCachingApiClient(base: ApiClient): ApiClient {
         'assignments',
         'detail',
         'dashboard',
+        'roomReport',
       ]);
       return result;
     },
@@ -172,6 +184,7 @@ export function createCachingApiClient(base: ApiClient): ApiClient {
         'assignments',
         'detail',
         'dashboard',
+        'roomReport',
       ]);
       return result;
     },
@@ -201,6 +214,7 @@ export function createCachingApiClient(base: ApiClient): ApiClient {
         'assignments',
         'detail',
         'dashboard',
+        'roomReport',
       ]);
       return result;
     },
@@ -213,6 +227,7 @@ export function createCachingApiClient(base: ApiClient): ApiClient {
         'assignments',
         'detail',
         'dashboard',
+        'roomReport',
       ]);
       return result;
     },
@@ -230,6 +245,7 @@ export function createCachingApiClient(base: ApiClient): ApiClient {
       invalidateCachePrefixes(cachedApi, input.token, [
         'assignments',
         'dashboard',
+        'roomReport',
       ]);
       return result;
     },
@@ -240,6 +256,7 @@ export function createCachingApiClient(base: ApiClient): ApiClient {
         'assignments',
         'detail',
         'dashboard',
+        'roomReport',
       ]);
       return result;
     },
@@ -262,6 +279,7 @@ export function createCachingApiClient(base: ApiClient): ApiClient {
       invalidateCachePrefixes(cachedApi, input.token, [
         'assignments',
         'dashboard',
+        'roomReport',
       ]);
       return result;
     },
@@ -276,6 +294,7 @@ export function createCachingApiClient(base: ApiClient): ApiClient {
       invalidateCachePrefixes(cachedApi, input.token, [
         'assignments',
         'dashboard',
+        'roomReport',
       ]);
       return result;
     },
@@ -294,12 +313,26 @@ export function createCachingApiClient(base: ApiClient): ApiClient {
         'assignments',
         'detail',
         'dashboard',
+        'roomReport',
       ]);
       return result;
     },
 
     getConsolidatedExportData(input) {
       return base.getConsolidatedExportData(input);
+    },
+
+    getRoomScoreReport(input) {
+      return deduplicatedFetch(
+        cachedApi,
+        cacheKeys.roomScoreReport(
+          input.token,
+          input.termId,
+          input.gradeLevel,
+          input.room,
+        ),
+        () => base.getRoomScoreReport(input),
+      );
     },
 
     getSchoolProfile() {

@@ -9,6 +9,7 @@ import {
   type ConsolidatedExportData,
   type LoginResult,
   type RoomOption,
+  type RoomScoreReportData,
   type SchoolProfile,
   type StudentRecord,
   type TeacherAccountSummary,
@@ -143,6 +144,11 @@ export function createHttpApiClient(
     },
     getConsolidatedExportData(input) {
       return invoke<ConsolidatedExportData>('getConsolidatedExportData', {
+        ...input,
+      });
+    },
+    getRoomScoreReport(input) {
+      return invoke<RoomScoreReportData>('getRoomScoreReport', {
         ...input,
       });
     },

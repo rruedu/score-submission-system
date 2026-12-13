@@ -1,6 +1,7 @@
 import {
   AUTH_LIMITS,
   ApiError,
+  DEFAULT_DIRECTOR_TITLE,
   GRADING_PERIOD_LABELS,
   GRADING_PERIOD_ORDER,
   validateSchoolLogoDataUrl,
@@ -17,6 +18,9 @@ import {
   type OverrideUnlocksByPeriod,
   type PeriodCompletionCount,
   type RoomOption,
+  type RoomScoreReportAssignment,
+  type RoomScoreReportData,
+  type RoomScoreReportStudent,
   type SchoolProfile,
   type ScoreValuesByPeriod,
   type StudentRecord,
@@ -84,7 +88,12 @@ export function createInMemoryApiClient(
   }
   const assignments: StoredAssignment[] = [];
   const scoreMap = new Map<string, ScoreValuesByPeriod>();
-  let schoolProfile: SchoolProfile = { schoolName: '', logoDataUrl: null };
+  let schoolProfile: SchoolProfile = {
+    schoolName: '',
+    logoDataUrl: null,
+    directorName: '',
+    directorTitle: DEFAULT_DIRECTOR_TITLE,
+  };
   let idCounter = 0;
 
   const scoreKey = (assignmentId: string, studentId: string) =>
@@ -944,6 +953,109 @@ export function createInMemoryApiClient(
       };
     },
 
+    async getRoomScoreReport(input): Promise<RoomScoreReportData> {
+      const account = requireAccountByToken(input.token);
+      const term = terms.find((t) => t.id === input.termId);
+      if (!term) {
+        throw new ApiError('NOT_FOUND', 'ไม่พบข้อมูลภาคเรียน');
+      }
+      const gradeLevel = input.gradeLevel.trim();
+      const room = input.room.trim();
+      if (!gradeLevel || !room) {
+        throw new ApiError(
+          'VALIDATION_ERROR',
+          'กรุณาเลือกระดับชั้นและห้องเรียนที่ต้องการออกรายงาน',
+        );
+      }
+
+      const visiblePeriodKeys: GradingPeriodKey[] = GRADING_PERIOD_ORDER.filter(
+        (key) => {
+          const status =
+            term.periodControls.find((p) => p.periodKey === key)?.status ??
+            'hidden';
+          return status !== 'hidden';
+        },
+      );
+
+      const activeStudents: RoomScoreReportStudent[] = students
+        .filter(
+          (s) =>
+            s.termId === input.termId &&
+            s.gradeLevel === gradeLevel &&
+            s.room === room &&
+            s.status === 'active',
+        )
+        .sort(
+          (a, b) =>
+            a.seatNumber - b.seatNumber ||
+            a.studentCode.localeCompare(b.studentCode, 'en', { numeric: true }),
+        )
+        .map((s) => ({
+          studentId: s.id,
+          studentCode: s.studentCode,
+          fullName: s.fullName,
+          seatNumber: s.seatNumber,
+        }));
+
+      const matchingAssignments = assignments
+        .filter(
+          (a) =>
+            a.termId === input.termId &&
+            a.gradeLevel === gradeLevel &&
+            a.room === room,
+        )
+        .sort(
+          (a, b) =>
+            a.subjectCode.localeCompare(b.subjectCode, 'th', { numeric: true }) ||
+            a.subjectName.localeCompare(b.subjectName, 'th'),
+        );
+
+      const reportAssignments: RoomScoreReportAssignment[] =
+        matchingAssignments.map((a) => {
+          const scoresByStudentId: Record<
+            string,
+            Partial<ScoreValuesByPeriod>
+          > = {};
+          for (const st of activeStudents) {
+            const stored = scoreMap.get(scoreKey(a.id, st.studentId));
+            const scores: Partial<ScoreValuesByPeriod> = {};
+            for (const key of visiblePeriodKeys) {
+              scores[key] = stored?.[key] ?? null;
+            }
+            scoresByStudentId[st.studentId] = scores;
+          }
+          return {
+            assignmentId: a.id,
+            subjectCode: a.subjectCode,
+            subjectName: a.subjectName,
+            teacherName: a.teacherName,
+            maxScores: { ...a.maxScores },
+            submissionStatuses: { ...a.submissionStatuses },
+            scoresByStudentId,
+          };
+        });
+
+      return {
+        term: {
+          ...term,
+          periodControls:
+            account.role === 'teacher'
+              ? term.periodControls
+                  .filter((p) => p.status !== 'hidden')
+                  .map((p) => ({
+                    ...p,
+                    status: term.isActive ? p.status : 'locked',
+                  }))
+              : term.periodControls.map((p) => ({ ...p })),
+        },
+        gradeLevel,
+        room,
+        visiblePeriodKeys,
+        students: activeStudents,
+        assignments: reportAssignments,
+      };
+    },
+
     async getSchoolProfile() {
       return { ...schoolProfile };
     },
@@ -954,6 +1066,9 @@ export function createInMemoryApiClient(
       schoolProfile = {
         schoolName: input.schoolName.trim(),
         logoDataUrl,
+        directorName: (input.directorName ?? '').trim(),
+        directorTitle:
+          (input.directorTitle ?? '').trim() || DEFAULT_DIRECTOR_TITLE,
       };
       return { ...schoolProfile };
     },

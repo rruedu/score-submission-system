@@ -176,11 +176,40 @@ export interface ConsolidatedExportData {
   assignments: TeachingAssignmentDetail[];
 }
 
+export interface RoomScoreReportStudent {
+  studentId: string;
+  studentCode: string;
+  fullName: string;
+  seatNumber: number;
+}
+
+export interface RoomScoreReportAssignment {
+  assignmentId: string;
+  subjectCode: string;
+  subjectName: string;
+  teacherName: string;
+  maxScores: MaxScoresByPeriod;
+  submissionStatuses: SubmissionStatusByPeriod;
+  scoresByStudentId: Record<string, Partial<ScoreValuesByPeriod>>;
+}
+
+export interface RoomScoreReportData {
+  term: AcademicTerm;
+  gradeLevel: string;
+  room: string;
+  visiblePeriodKeys: GradingPeriodKey[];
+  students: RoomScoreReportStudent[];
+  assignments: RoomScoreReportAssignment[];
+}
+
 export const SCHOOL_LOGO_MAX_DATA_URL_LENGTH = 45_000;
+export const DEFAULT_DIRECTOR_TITLE = 'ผู้อำนวยการโรงเรียน';
 
 export interface SchoolProfile {
   schoolName: string;
   logoDataUrl: string | null;
+  directorName: string;
+  directorTitle: string;
 }
 
 export type ApiErrorCode =

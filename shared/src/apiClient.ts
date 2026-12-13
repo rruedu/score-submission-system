@@ -12,6 +12,7 @@ import type {
   LoginResult,
   MaxScoresByPeriod,
   RoomOption,
+  RoomScoreReportData,
   SchoolProfile,
   StudentRecord,
   StudentStatus,
@@ -151,10 +152,19 @@ export interface GetConsolidatedExportInput {
   room: string;
 }
 
+export interface GetRoomScoreReportInput {
+  token: string;
+  termId: string;
+  gradeLevel: string;
+  room: string;
+}
+
 export interface UpdateSchoolProfileInput {
   token: string;
   schoolName: string;
   logoDataUrl: string | null;
+  directorName?: string;
+  directorTitle?: string;
 }
 
 export interface ApiClient {
@@ -206,6 +216,9 @@ export interface ApiClient {
   getConsolidatedExportData(
     input: GetConsolidatedExportInput,
   ): Promise<ConsolidatedExportData>;
+  getRoomScoreReport(
+    input: GetRoomScoreReportInput,
+  ): Promise<RoomScoreReportData>;
 
   getSchoolProfile(): Promise<SchoolProfile>;
   updateSchoolProfile(input: UpdateSchoolProfileInput): Promise<SchoolProfile>;

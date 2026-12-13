@@ -280,6 +280,16 @@ export function handleAction(
             room: requireString(payload, 'room'),
           }),
         };
+      case 'getRoomScoreReport':
+        return {
+          ok: true,
+          data: backend.getRoomScoreReport({
+            token: requireString(payload, 'token'),
+            termId: requireString(payload, 'termId'),
+            gradeLevel: requireString(payload, 'gradeLevel'),
+            room: requireString(payload, 'room'),
+          }),
+        };
 
       case 'getSchoolProfile':
         return {
@@ -294,6 +304,14 @@ export function handleAction(
             schoolName: requireString(payload, 'schoolName'),
             logoDataUrl:
               typeof payload.logoDataUrl === 'string' ? payload.logoDataUrl : null,
+            directorName:
+              typeof payload.directorName === 'string'
+                ? payload.directorName
+                : undefined,
+            directorTitle:
+              typeof payload.directorTitle === 'string'
+                ? payload.directorTitle
+                : undefined,
           }),
         };
 
