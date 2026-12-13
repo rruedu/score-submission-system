@@ -19,7 +19,7 @@ export interface SignatureSlotDisplay {
   dateLine?: string;
 }
 
-function SignatureBox({
+export function SignatureBox({
   displayName,
   roleLabel,
   signatureDataUrl,

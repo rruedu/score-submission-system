@@ -268,6 +268,51 @@ describe('Printable Score Reports UI', () => {
     expect(screen.getByLabelText('ชื่อครูที่ปรึกษา (คนที่ 1)')).toHaveValue(
       'ครูที่ปรึกษา หนึ่ง',
     );
+
+    // Switch to Below-Half Follow-Up Report without triggering any extra getRoomScoreReport fetch
+    const callsBeforeFollowUp = roomReportSpy.mock.calls.length;
+    await user.click(
+      screen.getByRole('button', { name: 'รายงานติดตามคะแนนไม่ผ่านครึ่ง' }),
+    );
+    expect(roomReportSpy).toHaveBeenCalledTimes(callsBeforeFollowUp);
+
+    const followUpArticle = screen
+      .getByRole('heading', { name: 'รายงานติดตามนักเรียนคะแนนไม่ผ่านครึ่ง' })
+      .closest('article')!;
+    // Student 1 (0/25 in Science) is flagged; Student 2 (12.5/25 exact half) passed all!
+    expect(within(followUpArticle).getByText('เด็กชายกิตติ')).toBeInTheDocument();
+    expect(
+      within(followUpArticle).queryByText('เด็กหญิงมานี'),
+    ).not.toBeInTheDocument();
+    expect(
+      within(followUpArticle).getByText('ก่อนกลางภาค: 0 / 25'),
+    ).toBeInTheDocument();
+    expect(
+      within(followUpArticle).getByTestId('follow-up-summary-strip'),
+    ).toHaveTextContent(/ต้องติดตาม 1 คน/);
+    // 3 school signatures (Advisor 1, Advisor 2, Director — no Parent slot)
+    expect(
+      within(followUpArticle).queryByText('ผู้ปกครองนักเรียน'),
+    ).not.toBeInTheDocument();
+    expect(
+      within(followUpArticle).getByText('(นายประสิทธิ์ ผอ.)'),
+    ).toBeInTheDocument();
+
+    // Toggling "include missing" flags Science midterm blank (20 max) for both students while still skipping Math midterm (0 max)
+    await user.click(screen.getByLabelText('รวมช่องที่ยังไม่กรอกคะแนนด้วย'));
+    expect(
+      within(followUpArticle).getAllByText('กลางภาค: ยังไม่กรอก / 20'),
+    ).toHaveLength(2);
+    expect(
+      within(followUpArticle).queryByText(/ค21101/),
+    ).not.toBeInTheDocument();
+
+    // Switching to Subject-First view groups flagged students under ว21101
+    await user.click(screen.getByRole('button', { name: 'เรียงตามรายวิชา' }));
+    expect(
+      within(followUpArticle).getByText(/เรียงตามรายวิชา/),
+    ).toBeInTheDocument();
+    expect(within(followUpArticle).getByText('เด็กชายกิตติ')).toBeInTheDocument();
   });
 
   it('keeps Subject Score Report (Class Summary and Individual Slips) accessible in the second tab and from Teaching Assignments', async () => {

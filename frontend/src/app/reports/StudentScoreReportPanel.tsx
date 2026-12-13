@@ -6,6 +6,7 @@ import {
   type RoomOption,
   type SchoolProfile,
 } from '@shared/index.js';
+import { buildRoomFollowUpSummary } from '../../utils/followUpReport.js';
 import { runWithPopup } from '../../utils/popup.js';
 import {
   formatRoomKey,
@@ -15,6 +16,10 @@ import {
 import { LoadingCard, RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
 import { useAcademicTerms } from '../useAcademicTerms.js';
 import { useCachedQuery } from '../useCachedQuery.js';
+import {
+  BelowHalfFollowUpReportPage,
+  type FollowUpGroupMode,
+} from './BelowHalfFollowUpReportPage.js';
 import { AdvisorPickerField, PeriodFilterBar } from './ReportControls.js';
 import {
   StudentScoreReportPage,
@@ -49,6 +54,13 @@ export function StudentScoreReportPanel({
   >([]);
   const [showElectronicSignatures, setShowElectronicSignatures] =
     useState(true);
+  const [reportMode, setReportMode] = useState<'individual' | 'followup'>(
+    'individual',
+  );
+  const [followUpGroupMode, setFollowUpGroupMode] =
+    useState<FollowUpGroupMode>('student');
+  const [includeMissingInFollowUp, setIncludeMissingInFollowUp] =
+    useState(false);
 
   const parsedRoom = useMemo(
     () => parseRoomKey(selectedRoomKey),
@@ -241,8 +253,23 @@ export function StudentScoreReportPanel({
       targetStudents.length > 0,
   );
 
+  const followUpSummary = useMemo(() => {
+    if (!report || reportMode !== 'followup') {
+      return null;
+    }
+    return buildRoomFollowUpSummary(report, targetStudents, activePeriodKeys, {
+      includeMissing: includeMissingInFollowUp,
+    });
+  }, [
+    report,
+    reportMode,
+    targetStudents,
+    activePeriodKeys,
+    includeMissingInFollowUp,
+  ]);
+
   const printDateText = formatThaiPrintDate();
-  const signatureSlots: SignatureSlotDisplay[] = [
+  const schoolSignatureSlots: SignatureSlotDisplay[] = [
     {
       displayName: advisor1.displayName,
       roleLabel: 'ครูที่ปรึกษา',
@@ -260,6 +287,9 @@ export function StudentScoreReportPanel({
         ? (signatureDir?.directorSignatureDataUrl ?? null)
         : null,
     },
+  ];
+  const signatureSlots: SignatureSlotDisplay[] = [
+    ...schoolSignatureSlots,
     {
       displayName: BLANK_SIGNATURE_LINE,
       roleLabel: 'ผู้ปกครองนักเรียน',
@@ -441,12 +471,74 @@ export function StudentScoreReportPanel({
         )}
 
         {report && visiblePeriodKeys.length > 0 && (
-          <PeriodFilterBar
-            visiblePeriodKeys={visiblePeriodKeys}
-            selectedPeriodKeys={selectedPeriodKeys}
-            onTogglePeriod={togglePeriod}
-            style={{ marginTop: '0.75rem' }}
-          />
+          <div className="stack" style={{ marginTop: '0.75rem', gap: '0.65rem' }}>
+            <div className="row-actions" style={{ flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className={
+                  reportMode === 'individual' ? 'btn-primary' : 'btn-secondary'
+                }
+                onClick={() => setReportMode('individual')}
+              >
+                ใบแจ้งผลคะแนนรายบุคคล (A4 รายคน)
+              </button>
+              <button
+                type="button"
+                className={
+                  reportMode === 'followup' ? 'btn-primary' : 'btn-secondary'
+                }
+                onClick={() => setReportMode('followup')}
+              >
+                รายงานติดตามคะแนนไม่ผ่านครึ่ง
+              </button>
+            </div>
+
+            {reportMode === 'followup' && (
+              <div
+                className="row-actions"
+                style={{ flexWrap: 'wrap', alignItems: 'center' }}
+              >
+                <button
+                  type="button"
+                  className={
+                    followUpGroupMode === 'student'
+                      ? 'btn-primary btn-compact'
+                      : 'btn-secondary btn-compact'
+                  }
+                  onClick={() => setFollowUpGroupMode('student')}
+                >
+                  เรียงตามนักเรียน
+                </button>
+                <button
+                  type="button"
+                  className={
+                    followUpGroupMode === 'subject'
+                      ? 'btn-primary btn-compact'
+                      : 'btn-secondary btn-compact'
+                  }
+                  onClick={() => setFollowUpGroupMode('subject')}
+                >
+                  เรียงตามรายวิชา
+                </button>
+                <label className="checkbox-field">
+                  <input
+                    type="checkbox"
+                    checked={includeMissingInFollowUp}
+                    onChange={(e) =>
+                      setIncludeMissingInFollowUp(e.target.checked)
+                    }
+                  />
+                  <span>รวมช่องที่ยังไม่กรอกคะแนนด้วย</span>
+                </label>
+              </div>
+            )}
+
+            <PeriodFilterBar
+              visiblePeriodKeys={visiblePeriodKeys}
+              selectedPeriodKeys={selectedPeriodKeys}
+              onTogglePeriod={togglePeriod}
+            />
+          </div>
         )}
 
         {unsubmittedAssignments.length > 0 && (
@@ -499,6 +591,19 @@ export function StudentScoreReportPanel({
         <section className="card">
           <p className="subtitle">กรุณาเลือกอย่างน้อย 1 ช่วงคะแนนเพื่อแสดงผลและสั่งพิมพ์</p>
         </section>
+      ) : reportMode === 'followup' && followUpSummary ? (
+        <div className="student-report-pages print-area">
+          <BelowHalfFollowUpReportPage
+            report={report}
+            summary={followUpSummary}
+            activePeriodKeys={activePeriodKeys}
+            groupMode={followUpGroupMode}
+            includeMissing={includeMissingInFollowUp}
+            schoolProfile={schoolProfile}
+            printDateText={printDateText}
+            signatureSlots={schoolSignatureSlots}
+          />
+        </div>
       ) : (
         <div className="student-report-pages print-area">
           {targetStudents.map((student) => (
