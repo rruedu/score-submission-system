@@ -1090,9 +1090,19 @@ body {
   border-bottom: 1.5px solid #334155;
 }
 
-.student-report-header .report-school-banner {
-  justify-content: center;
-  margin-bottom: 0.15rem;
+.student-report-school-banner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  margin-bottom: 0.2rem;
+  font-size: 1.2rem;
+}
+
+.student-report-logo {
+  width: 68px;
+  height: 68px;
+  object-fit: contain;
 }
 
 .student-report-title {
@@ -1119,6 +1129,12 @@ body {
 .student-report-table .score-col {
   text-align: center;
   white-space: nowrap;
+}
+
+.paper-canvas .data-table td.score-below-half,
+.paper-canvas .data-table td.score-below-half strong {
+  color: #dc2626;
+  font-weight: 700;
 }
 
 .student-report-note {
@@ -1320,5 +1336,13 @@ body {
 
   .student-report-note {
     color: #000000 !important;
+  }
+
+  .paper-canvas .data-table td.score-below-half,
+  .paper-canvas .data-table td.score-below-half strong {
+    color: #dc2626 !important;
+    font-weight: 700 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 }

@@ -101,7 +101,10 @@ describe('Printable Score Reports UI', () => {
     await api.saveScoreBatch({
       token: authA.token,
       assignmentId: sci.id,
-      updates: [{ studentId: s1.id, periodKey: 'pre_midterm', value: 0 }],
+      updates: [
+        { studentId: s1.id, periodKey: 'pre_midterm', value: 0 },
+        { studentId: s2.id, periodKey: 'pre_midterm', value: 12.5 },
+      ],
     });
     await api.logout(authA.token);
 
@@ -151,19 +154,45 @@ describe('Printable Score Reports UI', () => {
     // Warning banner shows unsubmitted subjects
     expect(screen.getByText(/แจ้งเตือนก่อนพิมพ์:/)).toBeInTheDocument();
 
-    // Check student 1 page: subjects sorted ค21101 before ว21101, 0/25 vs -/20, and maxScore=0 shows "-"
+    // Check student 1 page: stacked logo/school banner, "รวม" header, sorted subjects, and below-half red highlight
     const firstPage = pages[0]!.closest('article')!;
+    expect(
+      firstPage.querySelector('.student-report-school-banner'),
+    ).toBeInTheDocument();
     const rows = within(firstPage).getAllByRole('row');
     // Header + 2 subjects
     expect(rows).toHaveLength(3);
+    expect(rows[0]).toHaveTextContent('รวม');
+    expect(rows[0]).not.toHaveTextContent('รวมช่วงที่แสดง');
+
+    // Math: 28/30 (above half -> not red), midterm max=0 ("-" -> not red), total 28/30 (not red)
     expect(rows[1]).toHaveTextContent('ค21101');
     expect(rows[1]).toHaveTextContent('ครูสมชาย คณิต');
     expect(rows[1]).toHaveTextContent('28 / 30');
+    const mathCells = within(rows[1]!).getAllByRole('cell');
+    expect(mathCells[3]).not.toHaveClass('score-below-half');
+    expect(mathCells[4]).not.toHaveClass('score-below-half');
+    expect(mathCells[5]).not.toHaveClass('score-below-half');
+
+    // Science: 0/25 (below half -> red), midterm blank "- / 20" (not red), total 0/45 (entered 0 < 25/2 -> red)
     expect(rows[2]).toHaveTextContent('ว21101');
     expect(rows[2]).toHaveTextContent('ครูสมศรี วิทย์');
     expect(rows[2]).toHaveTextContent('0 / 25');
     expect(rows[2]).toHaveTextContent('- / 20');
     expect(rows[2]).toHaveTextContent('0 / 45');
+    const sciCells = within(rows[2]!).getAllByRole('cell');
+    expect(sciCells[3]).toHaveClass('score-below-half');
+    expect(sciCells[4]).not.toHaveClass('score-below-half');
+    expect(sciCells[5]).toHaveClass('score-below-half');
+
+    // Check student 2 page: Science 12.5/25 (exact half -> NOT red) and total 12.5/45 (entered 12.5/25 -> NOT falsely red!)
+    const secondPage = pages[1]!.closest('article')!;
+    const s2Rows = within(secondPage).getAllByRole('row');
+    const s2SciCells = within(s2Rows[2]!).getAllByRole('cell');
+    expect(s2SciCells[3]).toHaveTextContent('12.5 / 25');
+    expect(s2SciCells[3]).not.toHaveClass('score-below-half');
+    expect(s2SciCells[5]).toHaveTextContent('12.5 / 45');
+    expect(s2SciCells[5]).not.toHaveClass('score-below-half');
 
     // Fill 2 homeroom advisor names and verify all 4 signature blocks
     await user.type(

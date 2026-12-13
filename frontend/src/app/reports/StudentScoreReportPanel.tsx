@@ -88,33 +88,54 @@ function parseRoomKey(roomKey: string): { gradeLevel: string; room: string } | n
   return { gradeLevel, room };
 }
 
+interface FormattedScoreCell {
+  text: string;
+  isBelowHalf: boolean;
+}
+
 function formatPeriodScoreCell(
   value: number | null | undefined,
   maxScore: number,
-): string {
+): FormattedScoreCell {
   if (maxScore <= 0) {
-    return '-';
+    return { text: '-', isBelowHalf: false };
   }
-  const scoreText = value === null || value === undefined ? '-' : String(value);
-  return `${scoreText} / ${maxScore}`;
+  if (value === null || value === undefined) {
+    return { text: `- / ${maxScore}`, isBelowHalf: false };
+  }
+  return {
+    text: `${value} / ${maxScore}`,
+    isBelowHalf: value < maxScore / 2,
+  };
 }
 
 function formatTotalScoreCell(
   assignment: RoomScoreReportAssignment,
   studentId: string,
   activePeriodKeys: readonly GradingPeriodKey[],
-): string {
+): FormattedScoreCell {
   const maxSum = activePeriodKeys.reduce(
     (sum, pk) => sum + (assignment.maxScores[pk] ?? 0),
     0,
   );
   if (maxSum <= 0) {
-    return '-';
+    return { text: '-', isBelowHalf: false };
   }
   const studentScores = assignment.scoresByStudentId[studentId] ?? {};
   const { total } = sumVisibleScores(studentScores, activePeriodKeys);
-  const totalText = total === null ? '-' : String(total);
-  return `${totalText} / ${maxSum}`;
+  if (total === null) {
+    return { text: `- / ${maxSum}`, isBelowHalf: false };
+  }
+  const enteredMaxSum = activePeriodKeys.reduce((sum, pk) => {
+    const val = studentScores[pk];
+    return val !== null && val !== undefined
+      ? sum + (assignment.maxScores[pk] ?? 0)
+      : sum;
+  }, 0);
+  return {
+    text: `${total} / ${maxSum}`,
+    isBelowHalf: enteredMaxSum > 0 && total < enteredMaxSum / 2,
+  };
 }
 
 export function StudentScoreReportPanel({
@@ -604,8 +625,8 @@ export function StudentScoreReportPanel({
               <header className="student-report-header">
                 <SchoolBrandBlock
                   schoolProfile={schoolProfile}
-                  containerClassName="report-school-banner"
-                  logoClassName="school-logo-print"
+                  containerClassName="student-report-school-banner"
+                  logoClassName="student-report-logo"
                   nameClassName="school-name-title"
                 />
                 <h3 className="student-report-title">ใบแจ้งผลคะแนนรายบุคคล</h3>
@@ -634,34 +655,49 @@ export function StudentScoreReportPanel({
                         {GRADING_PERIOD_LABELS[pk]}
                       </th>
                     ))}
-                    <th className="score-col">รวมช่วงที่แสดง</th>
+                    <th className="score-col">รวม</th>
                   </tr>
                 </thead>
                 <tbody>
                   {report.assignments.map((assignment) => {
                     const studentScores =
                       assignment.scoresByStudentId[student.studentId] ?? {};
+                    const totalCell = formatTotalScoreCell(
+                      assignment,
+                      student.studentId,
+                      activePeriodKeys,
+                    );
                     return (
                       <tr key={assignment.assignmentId}>
                         <td>{assignment.subjectCode}</td>
                         <td>{assignment.subjectName}</td>
                         <td>{assignment.teacherName}</td>
-                        {activePeriodKeys.map((pk) => (
-                          <td key={pk} className="score-col">
-                            {formatPeriodScoreCell(
-                              studentScores[pk],
-                              assignment.maxScores[pk],
-                            )}
-                          </td>
-                        ))}
-                        <td className="score-col">
-                          <strong>
-                            {formatTotalScoreCell(
-                              assignment,
-                              student.studentId,
-                              activePeriodKeys,
-                            )}
-                          </strong>
+                        {activePeriodKeys.map((pk) => {
+                          const cell = formatPeriodScoreCell(
+                            studentScores[pk],
+                            assignment.maxScores[pk],
+                          );
+                          return (
+                            <td
+                              key={pk}
+                              className={
+                                cell.isBelowHalf
+                                  ? 'score-col score-below-half'
+                                  : 'score-col'
+                              }
+                            >
+                              {cell.text}
+                            </td>
+                          );
+                        })}
+                        <td
+                          className={
+                            totalCell.isBelowHalf
+                              ? 'score-col score-below-half'
+                              : 'score-col'
+                          }
+                        >
+                          <strong>{totalCell.text}</strong>
                         </td>
                       </tr>
                     );
