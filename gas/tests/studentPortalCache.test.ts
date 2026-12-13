@@ -545,4 +545,183 @@ describe('Student Portal 5-minute CacheStore snapshots and automatic invalidatio
         .pre_midterm,
     ).toMatchObject({ value: 25 });
   });
+
+  it('reads each Student Portal cache key at most once per studentGetScoreView (4 RPCs with released periods, 3 when none released)', () => {
+    const tracked = createInstrumentedStore();
+    const clock = createTestClock('2026-12-13T10:00:00.000Z');
+    const rawCache = createInMemoryCacheStore(clock);
+    const cacheGetKeys: string[] = [];
+    const instrumentedCache = {
+      get(key: string) {
+        cacheGetKeys.push(key);
+        return rawCache.get(key);
+      },
+      put: rawCache.put.bind(rawCache),
+      remove: rawCache.remove.bind(rawCache),
+    };
+
+    const backend = createBackend(
+      tracked.store,
+      createNodeCryptoProvider(),
+      clock,
+      {
+        cache: instrumentedCache,
+        secrets: createInMemorySecretStore(),
+      },
+    );
+
+    backend.setupWorkbook({
+      initialAdminUsername: 'admin',
+      initialAdminPassword: 'AdminPassword1!',
+      initialAdminFullName: 'ฝ่ายวิชาการ',
+    });
+    const adminToken = backend.login({
+      username: 'admin',
+      password: 'AdminPassword1!',
+    }).token;
+    backend.createTeacher({
+      token: adminToken,
+      username: 'teacher1',
+      fullName: 'ครูสมศรี ใจดี',
+      initialPassword: 'Teacher123!',
+    });
+    const teacherToken = backend.login({
+      username: 'teacher1',
+      password: 'Teacher123!',
+    }).token;
+    const term1 = backend.createTerm({
+      token: adminToken,
+      academicYear: '2569',
+      termNumber: '1',
+      displayLabel: '1/2569',
+      activate: true,
+    });
+    backend.setGradingPeriodStatus({
+      token: adminToken,
+      termId: term1.id,
+      periodKey: 'pre_midterm',
+      status: 'open',
+    });
+    const student = backend.upsertStudent({
+      token: adminToken,
+      termId: term1.id,
+      studentCode: '69001',
+      fullName: 'นักเรียน หนึ่ง',
+      gradeLevel: 'ม.1',
+      room: '1',
+      seatNumber: 1,
+      status: 'active',
+    });
+    const math = backend.createTeachingAssignment({
+      token: teacherToken,
+      termId: term1.id,
+      gradeLevel: 'ม.1',
+      room: '1',
+      subjectCode: 'ค21101',
+      subjectName: 'คณิตศาสตร์ 1',
+      maxScores: { pre_midterm: 25, midterm: 20, post_midterm: 25, final: 30 },
+    });
+    backend.saveScoreBatch({
+      token: teacherToken,
+      assignmentId: math.id,
+      updates: [{ studentId: student.id, periodKey: 'pre_midterm', value: 20 }],
+    });
+    backend.submitGradingPeriod({
+      token: teacherToken,
+      assignmentId: math.id,
+      periodKey: 'pre_midterm',
+    });
+    const init = backend.studentLogin({
+      studentCode: '69001',
+      password: '69001',
+    });
+    const active = backend.studentChangePassword({
+      token: init.token,
+      newPassword: 'StudentPass1',
+    });
+
+    // 1. No periods released yet: warm cache then measure hot read (exactly 3 cache.get RPCs)
+    backend.studentGetScoreView({ token: active.token });
+    cacheGetKeys.length = 0;
+    tracked.resetReads();
+    const emptyView = backend.studentGetScoreView({ token: active.token });
+    expect(emptyView.releasedPeriodKeys).toEqual([]);
+    expect(tracked.totalReads()).toBe(0);
+    expect(cacheGetKeys).toHaveLength(3);
+    expect(new Set(cacheGetKeys).size).toBe(3);
+
+    // 2. Release pre_midterm: warm room cache then measure hot read (exactly 4 cache.get RPCs)
+    backend.setGradingPeriodRelease({
+      token: adminToken,
+      termId: term1.id,
+      periodKey: 'pre_midterm',
+      released: true,
+    });
+    backend.studentGetScoreView({ token: active.token });
+    cacheGetKeys.length = 0;
+    tracked.resetReads();
+    const fullView = backend.studentGetScoreView({ token: active.token });
+    expect(fullView.assignments[0]?.periods.pre_midterm).toMatchObject({
+      status: 'submitted',
+      value: 20,
+    });
+    expect(tracked.totalReads()).toBe(0);
+    expect(cacheGetKeys).toHaveLength(4);
+    expect(new Set(cacheGetKeys).size).toBe(4);
+  });
+
+  it('evicts both old and new student roster buckets on studentCode rename and avoids room eviction on override unlock changes', () => {
+    const {
+      tracked,
+      backend,
+      adminToken,
+      term1,
+      s1,
+      room1Math,
+      token1,
+      token2,
+    } = setupCachedSchool();
+
+    // Warm caches for s1 (69001) and s2 (69002) in room ม.1/1
+    backend.studentGetScoreView({ token: token1 });
+    backend.studentGetScoreView({ token: token2 });
+
+    // Toggling per-assignment override unlock must NOT evict Student Portal room cache
+    backend.setPeriodOverrideUnlock({
+      token: adminToken,
+      assignmentId: room1Math.id,
+      periodKey: 'midterm',
+      unlocked: true,
+    });
+    tracked.resetReads();
+    expect(
+      backend.studentGetScoreView({ token: token2 }).assignments[0]?.periods
+        .pre_midterm,
+    ).toMatchObject({ value: 18 });
+    expect(tracked.totalReads()).toBe(0);
+
+    // Renaming studentCode 69001 -> 69999 must immediately evict BOTH old and new buckets
+    backend.upsertStudent({
+      token: adminToken,
+      studentId: s1.id,
+      termId: term1.id,
+      studentCode: '69999',
+      fullName: 'นักเรียน หนึ่ง เปลี่ยนรหัส',
+      gradeLevel: 'ม.1',
+      room: '1',
+      seatNumber: 1,
+      status: 'active',
+    });
+
+    // Old code 69001 is no longer valid in the cache
+    expect(() =>
+      backend.studentLogin({ studentCode: '69001', password: 'Pass69001' }),
+    ).toThrowError(expect.objectContaining({ code: 'INVALID_CREDENTIALS' }));
+
+    // New code 69999 immediately resolves to the renamed student
+    expect(
+      backend.studentLogin({ studentCode: '69999', password: '69999' }).student
+        .fullName,
+    ).toBe('นักเรียน หนึ่ง เปลี่ยนรหัส');
+  });
 });

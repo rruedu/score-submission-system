@@ -9,44 +9,29 @@ import {
   type StudentTermOption,
 } from '@shared/index.js';
 import type { ServiceContext } from './context.js';
-import type { SheetRow } from './sheetStore.js';
 import {
-  requireActiveStudentSession,
   toStudentPortalProfile,
+  verifyActiveStudentSession,
 } from './studentAuthService.js';
 import {
-  getCachedRoomScoreSnapshot,
-  getCachedStudentRowsByCode,
-  getCachedStudentTermsSnapshot,
-  ownRecordGet,
+  readStudentRoomScores,
+  type StudentPortalEnrollment,
 } from './studentPortalCache.js';
-
-const PERIOD_INDEX_BY_KEY: Record<GradingPeriodKey, 0 | 1 | 2 | 3> = {
-  pre_midterm: 0,
-  midterm: 1,
-  post_midterm: 2,
-  final: 3,
-};
 
 export function createStudentPortalService(ctx: ServiceContext) {
   return {
     studentGetScoreView(input: StudentGetScoreViewInput): StudentScoreViewData {
-      const activeStudent = requireActiveStudentSession(ctx, input.token);
+      const session = verifyActiveStudentSession(ctx, input.token);
 
-      const studentRowByTermId = new Map<string, SheetRow>();
-      for (const row of getCachedStudentRowsByCode(
-        ctx,
-        activeStudent.studentCode,
-      )) {
-        const termId = row.term_id ?? '';
-        if (termId) {
-          studentRowByTermId.set(termId, row);
+      const enrollmentByTermId = new Map<string, StudentPortalEnrollment>();
+      for (const enrollment of session.enrollments) {
+        if (enrollment.termId) {
+          enrollmentByTermId.set(enrollment.termId, enrollment);
         }
       }
 
-      const termsSnapshot = getCachedStudentTermsSnapshot(ctx);
-      const matchingTerms = termsSnapshot.terms.filter((term) =>
-        studentRowByTermId.has(term.termId),
+      const matchingTerms = session.terms.filter((term) =>
+        enrollmentByTermId.has(term.termId),
       );
       const availableTerms: StudentTermOption[] = matchingTerms.map((term) => ({
         termId: term.termId,
@@ -57,10 +42,10 @@ export function createStudentPortalService(ctx: ServiceContext) {
         matchingTerms.map((term) => [term.termId, term]),
       );
 
-      const requestedTermId = input.termId?.trim() || activeStudent.termId;
+      const requestedTermId = input.termId?.trim() || session.student.termId;
       const selectedTermEntry = termEntryById.get(requestedTermId);
-      const selectedStudentRow = studentRowByTermId.get(requestedTermId);
-      if (!selectedTermEntry || !selectedStudentRow) {
+      const selectedEnrollment = enrollmentByTermId.get(requestedTermId);
+      if (!selectedTermEntry || !selectedEnrollment) {
         throw new ApiError('NOT_FOUND', 'ไม่พบข้อมูลภาคเรียนของนักเรียน');
       }
 
@@ -69,7 +54,7 @@ export function createStudentPortalService(ctx: ServiceContext) {
         displayLabel: selectedTermEntry.displayLabel,
         isActive: selectedTermEntry.isActive,
       };
-      const student = toStudentPortalProfile(selectedStudentRow);
+      const student = toStudentPortalProfile(selectedEnrollment);
       const releasedPeriodKeys = GRADING_PERIOD_ORDER.filter((periodKey) =>
         selectedTermEntry.releasedPeriodKeys.includes(periodKey),
       );
@@ -84,22 +69,17 @@ export function createStudentPortalService(ctx: ServiceContext) {
         };
       }
 
-      const roomSnapshot = getCachedRoomScoreSnapshot(
+      const roomScores = readStudentRoomScores(
         ctx,
         selectedTerm.termId,
         student.gradeLevel,
         student.room,
       );
-      const studentId = selectedStudentRow.student_id ?? '';
-      const studentScoresByAssignment = ownRecordGet(
-        roomSnapshot.scoresByStudentId,
-        studentId,
-      );
 
       const assignments: StudentPortalAssignmentRow[] =
-        roomSnapshot.assignments.map((assignment) => {
-          const scoreTuple = ownRecordGet(
-            studentScoresByAssignment,
+        roomScores.assignments.map((assignment) => {
+          const studentScores = roomScores.getStudentAssignmentScores(
+            selectedEnrollment.studentId,
             assignment.assignmentId,
           );
           const periods: Partial<
@@ -111,11 +91,10 @@ export function createStudentPortalService(ctx: ServiceContext) {
           let hasBelowHalf = false;
 
           for (const periodKey of releasedPeriodKeys) {
-            const idx = PERIOD_INDEX_BY_KEY[periodKey];
-            const maxScore = assignment.maxScores[idx];
+            const maxScore = assignment.maxScores[periodKey];
             releasedMaxTotal += maxScore;
 
-            if (assignment.submissionStatuses[idx] !== 'submitted') {
+            if (assignment.submissionStatuses[periodKey] !== 'submitted') {
               periods[periodKey] = {
                 status: 'pending',
                 maxScore,
@@ -123,7 +102,7 @@ export function createStudentPortalService(ctx: ServiceContext) {
               continue;
             }
 
-            const value = scoreTuple ? scoreTuple[idx] : null;
+            const value = studentScores ? studentScores[periodKey] : null;
             const isBelowHalf =
               value !== null && maxScore > 0 && value < maxScore / 2;
             if (value !== null) {

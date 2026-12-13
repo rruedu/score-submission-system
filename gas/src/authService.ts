@@ -6,18 +6,16 @@ import {
 } from '@shared/index.js';
 import {
   appendAuditLog,
-  hashPassword,
   requireAuthenticatedRow,
   toAuthenticatedAccount,
   validatePasswordStrength,
   type ServiceContext,
 } from './context.js';
+import { runWithLoginLockout } from './loginLockout.js';
 import {
-  assertLoginNotLocked,
-  clearLoginLockout,
-  recordFailedLoginAttempt,
-  staffLockoutKey,
-} from './loginLockout.js';
+  mintPasswordCredential,
+  verifyPasswordCredential,
+} from './passwordCredentials.js';
 import { INITIAL_WORKBOOK_SHEETS, SHEET_HEADERS } from './sheetStore.js';
 
 const STAFF_LOCKOUT_POLICY = {
@@ -52,10 +50,8 @@ export function createAuthService(ctx: ServiceContext) {
         }
 
         const nowIso = ctx.clock.now().toISOString();
-        const salt = ctx.crypto.randomHex(16);
-        const passwordHash = hashPassword(
+        const { salt, passwordHash } = mintPasswordCredential(
           ctx.crypto,
-          salt,
           input.initialAdminPassword,
         );
 
@@ -83,30 +79,32 @@ export function createAuthService(ctx: ServiceContext) {
         throw new ApiError('INVALID_CREDENTIALS', 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
       }
 
-      const lockoutKey = staffLockoutKey(username);
-      const { previousCount, nowMs: checkMs } = assertLoginNotLocked(
+      const accountRow = runWithLoginLockout(
         ctx,
-        lockoutKey,
+        'staff',
+        username,
+        STAFF_LOCKOUT_POLICY,
+        (_nowMs, rejectCredentials) => {
+          const found = ctx.store
+            .getRows('Users')
+            .find((row) => row.username === username);
+          const valid = verifyPasswordCredential(
+            ctx.crypto,
+            found
+              ? {
+                  salt: found.salt ?? '',
+                  passwordHash: found.password_hash ?? '',
+                }
+              : undefined,
+            input.password,
+          );
+          if (!found || !valid) {
+            return rejectCredentials();
+          }
+          return found;
+        },
       );
 
-      const accountRow = ctx.store
-        .getRows('Users')
-        .find((row) => row.username === username);
-
-      const expectedHash = accountRow
-        ? hashPassword(ctx.crypto, accountRow.salt ?? '', input.password)
-        : '';
-      if (!accountRow || expectedHash !== accountRow.password_hash) {
-        recordFailedLoginAttempt(
-          ctx,
-          lockoutKey,
-          previousCount,
-          checkMs,
-          STAFF_LOCKOUT_POLICY,
-        );
-      }
-
-      clearLoginLockout(ctx, lockoutKey);
       if (accountRow.status !== 'active') {
         throw new ApiError('ACCOUNT_DISABLED', 'บัญชีนี้ถูกปิดการใช้งาน');
       }
@@ -170,19 +168,22 @@ export function createAuthService(ctx: ServiceContext) {
     }): void {
       ctx.store.withLock(() => {
         const accountRow = requireAuthenticatedRow(ctx, input.token);
-        const currentHash = hashPassword(
+        const currentValid = verifyPasswordCredential(
           ctx.crypto,
-          accountRow.salt ?? '',
+          {
+            salt: accountRow.salt ?? '',
+            passwordHash: accountRow.password_hash ?? '',
+          },
           input.currentPassword,
         );
-        if (currentHash !== accountRow.password_hash) {
+        if (!currentValid) {
           throw new ApiError('INVALID_CREDENTIALS', 'รหัสผ่านปัจจุบันไม่ถูกต้อง');
         }
         validatePasswordStrength(input.newPassword);
 
         const nowIso = ctx.clock.now().toISOString();
-        const nextSalt = ctx.crypto.randomHex(16);
-        const nextHash = hashPassword(ctx.crypto, nextSalt, input.newPassword);
+        const { salt: nextSalt, passwordHash: nextHash } =
+          mintPasswordCredential(ctx.crypto, input.newPassword);
 
         const currentTokenHash = ctx.crypto.sha256Hex(input.token.trim());
         ctx.store.updateRows(

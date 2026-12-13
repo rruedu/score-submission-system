@@ -15,6 +15,7 @@ import { createSchoolProfileService } from './schoolProfileService.js';
 import { createSignatureService } from './signatureService.js';
 import type { SheetStore } from './sheetStore.js';
 import { createStudentAuthService } from './studentAuthService.js';
+import { createStudentPortalInvalidatingSheetStore } from './studentPortalCache.js';
 import { createStudentPortalService } from './studentPortalService.js';
 import { createStudentRosterService } from './studentRosterService.js';
 import { createTeacherAccountService } from './teacherAccountService.js';
@@ -33,12 +34,14 @@ export function createBackend(
   clock: Clock,
   options: BackendOptions = {},
 ) {
+  const cache = options.cache ?? createInMemoryCacheStore(clock);
+  const secrets = options.secrets ?? createInMemorySecretStore();
   const ctx: ServiceContext = {
-    store,
+    store: createStudentPortalInvalidatingSheetStore(store, cache),
     crypto,
     clock,
-    cache: options.cache ?? createInMemoryCacheStore(clock),
-    secrets: options.secrets ?? createInMemorySecretStore(),
+    cache,
+    secrets,
   };
   return {
     ...createAuthService(ctx),

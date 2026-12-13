@@ -52,11 +52,7 @@ export function createRoomReportService(ctx: ServiceContext) {
       }
 
       const snapshot = loadTermSnapshot(ctx.store, input.termId, {
-        includeStudents: true,
-        includeTeachers: true,
-        includeAssignments: true,
-        includeScores: true,
-        roomFilter: { gradeLevel, room },
+        room: { gradeLevel, room },
       });
 
       const viewerRole = accountRow.role === 'admin' ? 'admin' : 'teacher';

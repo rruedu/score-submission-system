@@ -20,13 +20,7 @@ export interface ServiceContext {
   secrets: SecretStore;
 }
 
-export function hashPassword(
-  crypto: CryptoProvider,
-  salt: string,
-  password: string,
-): string {
-  return crypto.sha256Hex(`${salt}:${password}`);
-}
+export { hashPassword } from './passwordCredentials.js';
 
 export function toAuthenticatedAccount(row: SheetRow): AuthenticatedAccount {
   return {

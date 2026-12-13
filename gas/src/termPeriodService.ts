@@ -20,14 +20,13 @@ import {
   SHEET_HEADERS,
   type SheetRow,
 } from './sheetStore.js';
-import { invalidateStudentTermsCache } from './studentPortalCache.js';
+import { clearOverrideUnlockIfPresent } from './teachingAssignmentPolicy.js';
 import {
   buildTermDto,
   buildTermDtoFromControlMap,
   getTermRowOrThrow,
   indexPeriodControlsByTerm,
   loadTermSnapshot,
-  parseOverrideUnlocks,
 } from './termSnapshot.js';
 
 const VALID_PERIOD_STATUSES = new Set<GradingPeriodStatus>([
@@ -148,7 +147,6 @@ export function createTermPeriodService(ctx: ServiceContext) {
           }),
         );
         ctx.store.appendRows('PeriodControls', controlRows);
-        invalidateStudentTermsCache(ctx);
 
         appendAuditLog(
           ctx,
@@ -177,7 +175,6 @@ export function createTermPeriodService(ctx: ServiceContext) {
             is_active: row.term_id === input.termId ? 'true' : 'false',
           }),
         );
-        invalidateStudentTermsCache(ctx);
 
         appendAuditLog(
           ctx,
@@ -220,18 +217,8 @@ export function createTermPeriodService(ctx: ServiceContext) {
         ctx.store.updateRows(
           'TeachingAssignments',
           (row) => row.term_id === input.termId,
-          (row) => {
-            const overrides = parseOverrideUnlocks(row);
-            if (!overrides[input.periodKey]) {
-              return row;
-            }
-            delete overrides[input.periodKey];
-            return {
-              ...row,
-              override_unlock_json: JSON.stringify(overrides),
-              updated_at: nowIso,
-            };
-          },
+          (row) =>
+            clearOverrideUnlockIfPresent(row, input.periodKey, nowIso) ?? row,
         );
 
         return loadTermSnapshot(ctx.store, input.termId).toTermDto('admin');
@@ -250,7 +237,6 @@ export function createTermPeriodService(ctx: ServiceContext) {
         upsertPeriodControl(ctx, input.termId, input.periodKey, nowIso, {
           studentReleased: input.released,
         });
-        invalidateStudentTermsCache(ctx);
 
         appendAuditLog(
           ctx,

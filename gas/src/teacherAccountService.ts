@@ -10,14 +10,13 @@ import {
 } from '@shared/index.js';
 import {
   appendAuditLog,
-  hashPassword,
   requireAdminRow,
   validatePasswordStrength,
   type ServiceContext,
 } from './context.js';
-import { clearLoginLockout, staffLockoutKey } from './loginLockout.js';
+import { clearLoginLockout } from './loginLockout.js';
+import { mintPasswordCredential } from './passwordCredentials.js';
 import type { SheetRow } from './sheetStore.js';
-import { invalidateStudentRoomScoresForTeacher } from './studentPortalCache.js';
 
 function toTeacherSummary(row: SheetRow): TeacherAccountSummary {
   return {
@@ -58,8 +57,10 @@ export function createTeacherAccountService(ctx: ServiceContext) {
         }
 
         const nowIso = ctx.clock.now().toISOString();
-        const salt = ctx.crypto.randomHex(16);
-        const passwordHash = hashPassword(ctx.crypto, salt, input.initialPassword);
+        const { salt, passwordHash } = mintPasswordCredential(
+          ctx.crypto,
+          input.initialPassword,
+        );
         const row: SheetRow = {
           user_id: ctx.crypto.randomId(),
           username,
@@ -119,10 +120,6 @@ export function createTeacherAccountService(ctx: ServiceContext) {
           },
         );
 
-        if ((targetRow.full_name ?? '') !== fullName) {
-          invalidateStudentRoomScoresForTeacher(ctx, input.teacherId);
-        }
-
         if (status === 'disabled') {
           ctx.store.deleteRows(
             'Sessions',
@@ -156,8 +153,8 @@ export function createTeacherAccountService(ctx: ServiceContext) {
         }
 
         const nowIso = ctx.clock.now().toISOString();
-        const nextSalt = ctx.crypto.randomHex(16);
-        const nextHash = hashPassword(ctx.crypto, nextSalt, input.newPassword);
+        const { salt: nextSalt, passwordHash: nextHash } =
+          mintPasswordCredential(ctx.crypto, input.newPassword);
 
         ctx.store.updateRows(
           'Users',
@@ -176,7 +173,7 @@ export function createTeacherAccountService(ctx: ServiceContext) {
         );
 
         if (targetRow.username) {
-          clearLoginLockout(ctx, staffLockoutKey(targetRow.username));
+          clearLoginLockout(ctx, 'staff', targetRow.username);
         }
 
         appendAuditLog(
@@ -217,12 +214,15 @@ export function createTeacherAccountService(ctx: ServiceContext) {
           }
           seenBatchUsernames.add(username);
 
-          const salt = ctx.crypto.randomHex(16);
+          const { salt, passwordHash } = mintPasswordCredential(
+            ctx.crypto,
+            item.password,
+          );
           rowsToInsert.push({
             user_id: ctx.crypto.randomId(),
             username,
             salt,
-            password_hash: hashPassword(ctx.crypto, salt, item.password),
+            password_hash: passwordHash,
             full_name: fullName,
             role: 'teacher',
             status: item.status === 'disabled' ? 'disabled' : 'active',

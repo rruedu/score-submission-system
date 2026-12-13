@@ -13,28 +13,31 @@ import {
 } from '@shared/index.js';
 import {
   appendAuditLog,
-  hashPassword,
   requireAuthenticatedRow,
   type ServiceContext,
 } from './context.js';
 import {
-  assertLoginNotLocked,
   clearLoginLockout,
-  recordFailedLoginAttempt,
-  studentLockoutKey,
+  runWithLoginLockout,
 } from './loginLockout.js';
+import {
+  mintPasswordCredential,
+  timingSafeEqualStrings,
+  verifyPasswordCredential,
+} from './passwordCredentials.js';
 import type { SheetRow } from './sheetStore.js';
 import {
-  getCachedStudentAccountByCode,
-  getCachedStudentRowsByCode,
-  getCachedStudentTermsSnapshot,
-  invalidateStudentAccountCache,
+  readStudentAccountByCode,
+  readStudentEnrollmentsByCode,
+  readStudentTerms,
+  type StudentAccountCredential,
+  type StudentPortalEnrollment,
+  type StudentPortalTermEntry,
 } from './studentPortalCache.js';
 import {
   computeCredentialVersion,
   parseAndVerifyStudentToken,
   signStudentToken,
-  timingSafeEqualStrings,
 } from './studentToken.js';
 import { sortStudents, toStudentRecord } from './termSnapshot.js';
 
@@ -44,69 +47,39 @@ const STUDENT_LOCKOUT_POLICY = {
   invalidCredentialsMessage: 'รหัสนักเรียนหรือรหัสผ่านไม่ถูกต้อง',
 } as const;
 
-function isInitialOrResetAccount(accountRow: SheetRow | undefined): boolean {
-  if (!accountRow) {
-    return true;
-  }
-  if (accountRow.must_change_password === 'true') {
-    return true;
-  }
-  return !(accountRow.password_hash ?? '').trim();
+export interface VerifiedStudentSession {
+  student: AuthenticatedStudent;
+  terms: readonly StudentPortalTermEntry[];
+  enrollments: readonly StudentPortalEnrollment[];
+  activeTerm: StudentPortalTermEntry;
+  activeEnrollment: StudentPortalEnrollment;
+  account: StudentAccountCredential | undefined;
 }
 
-function verifyStoredPassword(
-  ctx: ServiceContext,
-  accountRow: SheetRow | undefined,
-  password: string,
+function isInitialOrResetAccount(
+  account: StudentAccountCredential | undefined,
 ): boolean {
-  const expectedHash = hashPassword(
-    ctx.crypto,
-    accountRow?.salt ?? '',
-    password,
-  );
-  return timingSafeEqualStrings(expectedHash, accountRow?.password_hash ?? '');
-}
-
-interface ActiveTermRef {
-  termId: string;
-  displayLabel: string;
-}
-
-function findActiveTermFromStore(ctx: ServiceContext): ActiveTermRef | undefined {
-  const row = ctx.store.getRows('Terms').find((item) => item.is_active === 'true');
-  if (!row || !row.term_id) {
-    return undefined;
+  if (!account) {
+    return true;
   }
-  return {
-    termId: row.term_id,
-    displayLabel: row.display_label ?? '',
-  };
+  if (account.mustChangePassword) {
+    return true;
+  }
+  return !account.passwordHash.trim();
 }
 
-function findActiveTerm(
-  ctx: ServiceContext,
-  bypassCache = false,
-): ActiveTermRef | undefined {
-  if (bypassCache) {
-    return findActiveTermFromStore(ctx);
-  }
-  const snapshot = getCachedStudentTermsSnapshot(ctx);
-  const active = snapshot.terms.find((term) => term.isActive);
-  if (!active) {
-    return undefined;
-  }
-  return {
-    termId: active.termId,
-    displayLabel: active.displayLabel,
-  };
-}
-
-function resolveActiveStudentInCurrentTerm(
+function resolveActiveStudentContext(
   ctx: ServiceContext,
   studentCode: string,
-  bypassCache = false,
-): { activeTerm: ActiveTermRef; studentRow: SheetRow } {
-  const activeTerm = findActiveTerm(ctx, bypassCache);
+  authoritative = false,
+): {
+  terms: StudentPortalTermEntry[];
+  activeTerm: StudentPortalTermEntry;
+  enrollments: StudentPortalEnrollment[];
+  activeEnrollment: StudentPortalEnrollment;
+} {
+  const terms = readStudentTerms(ctx, { authoritative });
+  const activeTerm = terms.find((term) => term.isActive);
   if (!activeTerm) {
     throw new ApiError(
       'ACCOUNT_DISABLED',
@@ -114,26 +87,23 @@ function resolveActiveStudentInCurrentTerm(
     );
   }
 
-  const allMatching = bypassCache
-    ? ctx.store
-        .getRows('Students')
-        .filter((row) => (row.student_code ?? '').trim() === studentCode)
-    : getCachedStudentRowsByCode(ctx, studentCode);
-
-  const inActiveTerm = allMatching.find(
-    (row) => row.term_id === activeTerm.termId,
+  const enrollments = readStudentEnrollmentsByCode(ctx, studentCode, {
+    authoritative,
+  });
+  const activeEnrollment = enrollments.find(
+    (entry) => entry.termId === activeTerm.termId,
   );
-  if (inActiveTerm) {
-    if (inActiveTerm.status !== 'active') {
+  if (activeEnrollment) {
+    if (activeEnrollment.status !== 'active') {
       throw new ApiError(
         'ACCOUNT_DISABLED',
         'นักเรียนมีสถานะพ้นสภาพหรือลาออกในภาคเรียนปัจจุบัน ไม่สามารถเข้าสู่ระบบได้',
       );
     }
-    return { activeTerm, studentRow: inActiveTerm };
+    return { terms, activeTerm, enrollments, activeEnrollment };
   }
 
-  if (allMatching.length > 0) {
+  if (enrollments.length > 0) {
     throw new ApiError(
       'ACCOUNT_DISABLED',
       'ไม่พบข้อมูลนักเรียนที่กำลังศึกษาในภาคเรียนปัจจุบัน ไม่สามารถเข้าสู่ระบบได้',
@@ -143,100 +113,75 @@ function resolveActiveStudentInCurrentTerm(
   throw new ApiError('INVALID_CREDENTIALS', 'รหัสนักเรียนหรือรหัสผ่านไม่ถูกต้อง');
 }
 
-function findStudentAccountRow(
-  ctx: ServiceContext,
-  studentCode: string,
-  bypassCache = false,
-): SheetRow | undefined {
-  if (!bypassCache) {
-    return getCachedStudentAccountByCode(ctx, studentCode);
-  }
-  return ctx.store
-    .getRowsOrEmpty('StudentAccounts')
-    .find((row) => (row.student_code ?? '').trim() === studentCode);
-}
-
-export function toStudentPortalProfile(row: SheetRow): StudentPortalProfile {
-  const parsedSeat = Number(row.seat_number ?? '0');
+export function toStudentPortalProfile(
+  enrollment: StudentPortalEnrollment,
+): StudentPortalProfile {
   return {
-    studentCode: (row.student_code ?? '').trim(),
-    fullName: row.full_name ?? '',
-    gradeLevel: row.grade_level ?? '',
-    room: row.room ?? '',
-    seatNumber: Number.isFinite(parsedSeat) ? parsedSeat : 0,
+    studentCode: enrollment.studentCode,
+    fullName: enrollment.fullName,
+    gradeLevel: enrollment.gradeLevel,
+    room: enrollment.room,
+    seatNumber: enrollment.seatNumber,
   };
 }
 
 function toAuthenticatedStudent(
-  studentRow: SheetRow,
-  activeTerm: ActiveTermRef,
+  enrollment: StudentPortalEnrollment,
+  activeTerm: Pick<StudentPortalTermEntry, 'termId' | 'displayLabel'>,
   scope: StudentSessionScope,
 ): AuthenticatedStudent {
   return {
-    ...toStudentPortalProfile(studentRow),
+    ...toStudentPortalProfile(enrollment),
     termId: activeTerm.termId,
     termDisplayLabel: activeTerm.displayLabel,
     scope,
   };
 }
 
-function clearStudentLoginLockout(
-  ctx: ServiceContext,
-  studentCode: string,
-): void {
-  clearLoginLockout(ctx, studentLockoutKey(studentCode));
-}
-
 function verifyStudentSession(
   ctx: ServiceContext,
   token: string,
-  bypassCache = false,
-): {
-  student: AuthenticatedStudent;
-  accountRow: SheetRow | undefined;
-  activeTerm: ActiveTermRef;
-  studentRow: SheetRow;
-} {
+  authoritative = false,
+): VerifiedStudentSession {
   const claims = parseAndVerifyStudentToken(ctx, token);
-  const { activeTerm, studentRow } = resolveActiveStudentInCurrentTerm(
-    ctx,
-    claims.sub,
-    bypassCache,
-  );
-  const accountRow = findStudentAccountRow(ctx, claims.sub, bypassCache);
-  const expectedCv = computeCredentialVersion(ctx.crypto, accountRow);
+  const { terms, activeTerm, enrollments, activeEnrollment } =
+    resolveActiveStudentContext(ctx, claims.sub, authoritative);
+  const account = readStudentAccountByCode(ctx, claims.sub, { authoritative });
+  const expectedCv = computeCredentialVersion(ctx.crypto, account);
   if (!timingSafeEqualStrings(claims.cv, expectedCv)) {
     throw new ApiError(
       'UNAUTHORIZED',
       'เซสชันนักเรียนถูกยกเลิกเนื่องจากมีการเปลี่ยนรหัสผ่าน กรุณาเข้าสู่ระบบใหม่',
     );
   }
-  if (claims.scope === 'active' && isInitialOrResetAccount(accountRow)) {
+  if (claims.scope === 'active' && isInitialOrResetAccount(account)) {
     throw new ApiError(
       'UNAUTHORIZED',
       'กรุณาเข้าสู่ระบบและตั้งรหัสผ่านใหม่ก่อนใช้งาน',
     );
   }
   return {
-    student: toAuthenticatedStudent(studentRow, activeTerm, claims.scope),
-    accountRow,
+    student: toAuthenticatedStudent(activeEnrollment, activeTerm, claims.scope),
+    terms,
+    enrollments,
     activeTerm,
-    studentRow,
+    activeEnrollment,
+    account,
   };
 }
 
-export function requireActiveStudentSession(
+export function verifyActiveStudentSession(
   ctx: ServiceContext,
   token: string,
-): AuthenticatedStudent {
-  const { student } = verifyStudentSession(ctx, token);
-  if (student.scope !== 'active') {
+): VerifiedStudentSession {
+  const session = verifyStudentSession(ctx, token);
+  if (session.student.scope !== 'active') {
     throw new ApiError(
       'FORBIDDEN',
       'กรุณาเปลี่ยนรหัสผ่านใหม่ก่อนเข้าใช้งานพอร์ทัลนักเรียน',
     );
   }
-  return student;
+  return session;
 }
 
 function validateStudentNewPassword(
@@ -269,51 +214,53 @@ export function createStudentAuthService(ctx: ServiceContext) {
         );
       }
 
-      const lockoutKey = studentLockoutKey(studentCode);
-      const { previousCount, nowMs } = assertLoginNotLocked(ctx, lockoutKey);
-
-      const { activeTerm, studentRow } = resolveActiveStudentInCurrentTerm(
+      const verified = runWithLoginLockout(
         ctx,
+        'student',
         studentCode,
+        STUDENT_LOCKOUT_POLICY,
+        (nowMs, rejectCredentials) => {
+          const { activeTerm, activeEnrollment } = resolveActiveStudentContext(
+            ctx,
+            studentCode,
+          );
+          const account = readStudentAccountByCode(ctx, studentCode);
+          const isInitial = isInitialOrResetAccount(account);
+
+          const passwordValid = isInitial
+            ? timingSafeEqualStrings(password, studentCode)
+            : verifyPasswordCredential(ctx.crypto, account, password);
+          if (!passwordValid) {
+            rejectCredentials();
+          }
+          return { activeTerm, activeEnrollment, account, isInitial, nowMs };
+        },
       );
-      const accountRow = findStudentAccountRow(ctx, studentCode);
-      const isInitial = isInitialOrResetAccount(accountRow);
 
-      const passwordValid = isInitial
-        ? password === studentCode
-        : verifyStoredPassword(ctx, accountRow, password);
-
-      if (!passwordValid) {
-        recordFailedLoginAttempt(
-          ctx,
-          lockoutKey,
-          previousCount,
-          nowMs,
-          STUDENT_LOCKOUT_POLICY,
-        );
-      }
-
-      clearStudentLoginLockout(ctx, studentCode);
-      const scope: StudentSessionScope = isInitial
+      const scope: StudentSessionScope = verified.isInitial
         ? 'must_change_password'
         : 'active';
       const { token, expiresAt } = signStudentToken(
         ctx,
         studentCode,
         scope,
-        accountRow,
-        nowMs,
+        verified.account,
+        verified.nowMs,
       );
 
       return {
         token,
         expiresAt,
-        student: toAuthenticatedStudent(studentRow, activeTerm, scope),
+        student: toAuthenticatedStudent(
+          verified.activeEnrollment,
+          verified.activeTerm,
+          scope,
+        ),
       };
     },
 
     studentGetSession(token: string): AuthenticatedStudent {
-      return requireActiveStudentSession(ctx, token);
+      return verifyActiveStudentSession(ctx, token).student;
     },
 
     studentChangePassword(
@@ -322,14 +269,14 @@ export function createStudentAuthService(ctx: ServiceContext) {
       // Reject malformed/expired/non-student tokens before acquiring ScriptLock.
       parseAndVerifyStudentToken(ctx, input.token);
       return ctx.store.withLock(() => {
-        const { student, accountRow, activeTerm, studentRow } =
+        const { student, account, activeTerm, activeEnrollment } =
           verifyStudentSession(ctx, input.token, true);
         const studentCode = student.studentCode;
 
         if (student.scope === 'active') {
           if (
             !input.currentPassword ||
-            !verifyStoredPassword(ctx, accountRow, input.currentPassword)
+            !verifyPasswordCredential(ctx.crypto, account, input.currentPassword)
           ) {
             throw new ApiError(
               'INVALID_CREDENTIALS',
@@ -342,8 +289,8 @@ export function createStudentAuthService(ctx: ServiceContext) {
 
         const nowMs = ctx.clock.now().getTime();
         const nowIso = new Date(nowMs).toISOString();
-        const nextSalt = ctx.crypto.randomHex(16);
-        const nextHash = hashPassword(ctx.crypto, nextSalt, input.newPassword);
+        const { salt: nextSalt, passwordHash: nextHash } =
+          mintPasswordCredential(ctx.crypto, input.newPassword);
         const nextAccountRow: SheetRow = {
           student_code: studentCode,
           salt: nextSalt,
@@ -357,27 +304,39 @@ export function createStudentAuthService(ctx: ServiceContext) {
         ctx.store.upsertRows('StudentAccounts', ['student_code'], [
           nextAccountRow,
         ]);
-        invalidateStudentAccountCache(ctx, studentCode);
-        clearStudentLoginLockout(ctx, studentCode);
+        clearLoginLockout(ctx, 'student', studentCode);
 
+        const nextAccount: StudentAccountCredential = {
+          studentCode,
+          salt: nextSalt,
+          passwordHash: nextHash,
+          mustChangePassword: false,
+          passwordUpdatedAt: nowIso,
+        };
         const { token, expiresAt } = signStudentToken(
           ctx,
           studentCode,
           'active',
-          nextAccountRow,
+          nextAccount,
           nowMs,
         );
         return {
           token,
           expiresAt,
-          student: toAuthenticatedStudent(studentRow, activeTerm, 'active'),
+          student: toAuthenticatedStudent(
+            activeEnrollment,
+            activeTerm,
+            'active',
+          ),
         };
       });
     },
 
     listStudentAccounts(token: string): StudentAccountListData {
       requireAuthenticatedRow(ctx, token);
-      const activeTerm = findActiveTermFromStore(ctx);
+      const activeTerm = readStudentTerms(ctx, { authoritative: true }).find(
+        (term) => term.isActive,
+      );
       if (!activeTerm) {
         return {
           termId: null,
@@ -386,11 +345,17 @@ export function createStudentAuthService(ctx: ServiceContext) {
         };
       }
 
-      const accountByCode = new Map<string, SheetRow>();
+      const accountByCode = new Map<string, StudentAccountCredential>();
       for (const accountRow of ctx.store.getRowsOrEmpty('StudentAccounts')) {
         const code = (accountRow.student_code ?? '').trim();
         if (code) {
-          accountByCode.set(code, accountRow);
+          accountByCode.set(code, {
+            studentCode: code,
+            salt: accountRow.salt ?? '',
+            passwordHash: accountRow.password_hash ?? '',
+            mustChangePassword: accountRow.must_change_password === 'true',
+            passwordUpdatedAt: accountRow.password_updated_at ?? '',
+          });
         }
       }
 
@@ -404,8 +369,8 @@ export function createStudentAuthService(ctx: ServiceContext) {
 
       const items: StudentAccountOverview[] = activeStudents.map((student) => {
         const normalizedCode = student.studentCode.trim();
-        const accountRow = accountByCode.get(normalizedCode);
-        const isDefault = isInitialOrResetAccount(accountRow);
+        const account = accountByCode.get(normalizedCode);
+        const isDefault = isInitialOrResetAccount(account);
         return {
           studentId: student.id,
           studentCode: normalizedCode,
@@ -433,7 +398,9 @@ export function createStudentAuthService(ctx: ServiceContext) {
 
       ctx.store.withLock(() => {
         const actorRow = requireAuthenticatedRow(ctx, input.token);
-        const activeTerm = findActiveTermFromStore(ctx);
+        const activeTerm = readStudentTerms(ctx, { authoritative: true }).find(
+          (term) => term.isActive,
+        );
         if (!activeTerm) {
           throw new ApiError('NOT_FOUND', 'ยังไม่มีภาคเรียนปัจจุบันที่เปิดใช้งาน');
         }
@@ -466,8 +433,7 @@ export function createStudentAuthService(ctx: ServiceContext) {
           },
         ]);
 
-        invalidateStudentAccountCache(ctx, studentCode);
-        clearStudentLoginLockout(ctx, studentCode);
+        clearLoginLockout(ctx, 'student', studentCode);
 
         appendAuditLog(
           ctx,

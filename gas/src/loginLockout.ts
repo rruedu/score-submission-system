@@ -1,8 +1,12 @@
 import { ApiError } from '@shared/index.js';
 import type { ServiceContext } from './context.js';
 
-const STAFF_LOCKOUT_CACHE_PREFIX = 'staff_login_fail:';
-const STUDENT_LOCKOUT_CACHE_PREFIX = 'student_login_fail:';
+export type LoginLockoutScope = 'staff' | 'student';
+
+const LOCKOUT_PREFIX_BY_SCOPE: Record<LoginLockoutScope, string> = {
+  staff: 'staff_login_fail:',
+  student: 'student_login_fail:',
+};
 
 export interface LoginLockoutPolicy {
   maxFailedAttempts: number;
@@ -15,12 +19,8 @@ interface LockoutEntry {
   lockedUntilMs?: number;
 }
 
-export function staffLockoutKey(username: string): string {
-  return `${STAFF_LOCKOUT_CACHE_PREFIX}${username.trim()}`;
-}
-
-export function studentLockoutKey(studentCode: string): string {
-  return `${STUDENT_LOCKOUT_CACHE_PREFIX}${studentCode.trim()}`;
+function lockoutKey(scope: LoginLockoutScope, identifier: string): string {
+  return `${LOCKOUT_PREFIX_BY_SCOPE[scope]}${identifier.trim()}`;
 }
 
 function readLockoutEntry(
@@ -49,10 +49,14 @@ function readLockoutEntry(
   }
 }
 
-export function assertLoginNotLocked(
+export function runWithLoginLockout<T>(
   ctx: ServiceContext,
-  cacheKey: string,
-): { previousCount: number; nowMs: number } {
+  scope: LoginLockoutScope,
+  identifier: string,
+  policy: LoginLockoutPolicy,
+  attempt: (nowMs: number, rejectCredentials: () => never) => T,
+): T {
+  const cacheKey = lockoutKey(scope, identifier);
   const nowMs = ctx.clock.now().getTime();
   const lockout = readLockoutEntry(ctx, cacheKey);
   if (lockout?.lockedUntilMs && nowMs < lockout.lockedUntilMs) {
@@ -61,40 +65,44 @@ export function assertLoginNotLocked(
       'กรอกรหัสผ่านผิดเกินกำหนด บัญชีถูกล็อกชั่วคราว 15 นาที กรุณาลองใหม่ภายหลัง',
     );
   }
-  return {
-    previousCount: lockout?.lockedUntilMs ? 0 : (lockout?.count ?? 0),
-    nowMs,
-  };
-}
 
-export function recordFailedLoginAttempt(
-  ctx: ServiceContext,
-  cacheKey: string,
-  previousCount: number,
-  nowMs: number,
-  policy: LoginLockoutPolicy,
-): never {
-  const nextCount = previousCount + 1;
-  if (nextCount >= policy.maxFailedAttempts) {
-    const lockedUntilMs = nowMs + policy.lockoutDurationSeconds * 1000;
+  const previousCount = lockout?.lockedUntilMs ? 0 : (lockout?.count ?? 0);
+  const rejectCredentials = (): never => {
+    const nextCount = previousCount + 1;
+    if (nextCount >= policy.maxFailedAttempts) {
+      const lockedUntilMs = nowMs + policy.lockoutDurationSeconds * 1000;
+      ctx.cache.put(
+        cacheKey,
+        JSON.stringify({ count: nextCount, lockedUntilMs }),
+        policy.lockoutDurationSeconds,
+      );
+      throw new ApiError(
+        'RATE_LIMITED',
+        `กรอกรหัสผ่านผิดครบ ${policy.maxFailedAttempts} ครั้ง บัญชีถูกล็อกชั่วคราว 15 นาที กรุณารอสักครู่แล้วลองใหม่`,
+      );
+    }
+
     ctx.cache.put(
       cacheKey,
-      JSON.stringify({ count: nextCount, lockedUntilMs }),
+      JSON.stringify({ count: nextCount }),
       policy.lockoutDurationSeconds,
     );
-    throw new ApiError(
-      'RATE_LIMITED',
-      `กรอกรหัสผ่านผิดครบ ${policy.maxFailedAttempts} ครั้ง บัญชีถูกล็อกชั่วคราว 15 นาที กรุณารอสักครู่แล้วลองใหม่`,
-    );
-  }
-  ctx.cache.put(
-    cacheKey,
-    JSON.stringify({ count: nextCount }),
-    policy.lockoutDurationSeconds,
-  );
-  throw new ApiError('INVALID_CREDENTIALS', policy.invalidCredentialsMessage);
+    throw new ApiError('INVALID_CREDENTIALS', policy.invalidCredentialsMessage);
+  };
+
+  const result = attempt(nowMs, rejectCredentials);
+  ctx.cache.remove(cacheKey);
+  return result;
 }
 
-export function clearLoginLockout(ctx: ServiceContext, cacheKey: string): void {
-  ctx.cache.remove(cacheKey);
+export function clearLoginLockout(
+  ctx: ServiceContext,
+  scope: LoginLockoutScope,
+  identifier: string,
+): void {
+  const trimmed = identifier.trim();
+  if (!trimmed) {
+    return;
+  }
+  ctx.cache.remove(lockoutKey(scope, trimmed));
 }

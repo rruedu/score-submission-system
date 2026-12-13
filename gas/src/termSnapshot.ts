@@ -7,7 +7,6 @@ import {
   type GradingPeriodKey,
   type GradingPeriodStatus,
   type MaxScoresByPeriod,
-  type OverrideUnlocksByPeriod,
   type PeriodCompletionCount,
   type PeriodControl,
   type RoomAdvisorsRecord,
@@ -18,29 +17,36 @@ import {
   type ScoreValuesByPeriod,
   type StudentRecord,
   type StudentScoreRow,
-  type SubmissionStatus,
   type SubmissionStatusByPeriod,
-  type SubmittedAtByPeriod,
   type TeachingAssignmentDetail,
   type TeachingAssignmentSummary,
   type VisiblePeriodInfo,
 } from '@shared/index.js';
 import type { SheetRow, SheetStore } from './sheetStore.js';
+import {
+  buildVisiblePeriods,
+  parseMaxScores,
+  parsePeriodStatus,
+  parseScoreCell,
+  parseScoreValuesByPeriod,
+  parseStudentReleased,
+  parseSubmissionStatuses,
+  parseTeachingAssignmentFields,
+  roomKey,
+} from './teachingAssignmentPolicy.js';
 
-function parseJsonRecord<T>(raw: string | undefined, fallback: T): T {
-  if (!raw) {
-    return fallback;
-  }
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
-
-export function roomKey(gradeLevel: string, room: string): string {
-  return `${gradeLevel}::${room}`;
-}
+export {
+  parseMaxScores,
+  parseOverrideUnlocks,
+  parsePeriodStatus,
+  parseScoreCell,
+  parseScoreValuesByPeriod,
+  parseStudentReleased,
+  parseSubmissionStatuses,
+  parseSubmittedAtMap,
+  resolveEffectivePeriodStatus,
+  roomKey,
+} from './teachingAssignmentPolicy.js';
 
 export function toStudentRecord(row: SheetRow): StudentRecord {
   const parsedSeat = Number(row.seat_number ?? '0');
@@ -74,82 +80,113 @@ export function compareAssignmentRows(a: SheetRow, b: SheetRow): number {
   );
 }
 
-export function parsePeriodStatus(
-  raw: string | undefined,
-): GradingPeriodStatus {
-  if (raw === 'open' || raw === 'locked') {
-    return raw;
+export interface RoomAssignmentWithScores {
+  assignmentId: string;
+  subjectCode: string;
+  subjectName: string;
+  teacherName: string;
+  maxScores: MaxScoresByPeriod;
+  submissionStatuses: SubmissionStatusByPeriod;
+  scoresByStudentId: ReadonlyMap<string, ScoreValuesByPeriod>;
+}
+
+export function joinRoomAssignmentsWithScores(
+  matchingAssignments: readonly SheetRow[],
+  getTeacherName: (teacherId: string) => string,
+  getScoresByStudentId: (assignmentId: string) => ReadonlyMap<string, SheetRow>,
+): RoomAssignmentWithScores[] {
+  return [...matchingAssignments].sort(compareAssignmentRows).map((row) => {
+    const assignmentId = row.assignment_id ?? '';
+    const rawScores = getScoresByStudentId(assignmentId);
+    const scoresByStudentId = new Map<string, ScoreValuesByPeriod>();
+    for (const [studentId, scoreRow] of rawScores.entries()) {
+      if (!studentId) {
+        continue;
+      }
+      const parsed = parseScoreValuesByPeriod(scoreRow);
+      if (GRADING_PERIOD_ORDER.every((pk) => parsed[pk] === null)) {
+        continue;
+      }
+      scoresByStudentId.set(studentId, parsed);
+    }
+    return {
+      assignmentId,
+      subjectCode: row.subject_code ?? '',
+      subjectName: row.subject_name ?? '',
+      teacherName: getTeacherName(row.teacher_id ?? ''),
+      maxScores: parseMaxScores(row),
+      submissionStatuses: parseSubmissionStatuses(row),
+      scoresByStudentId,
+    };
+  });
+}
+
+export function loadRoomAssignmentsWithScores(
+  store: SheetStore,
+  termId: string,
+  gradeLevel: string,
+  room: string,
+): RoomAssignmentWithScores[] {
+  const matchingAssignments = store
+    .getRows('TeachingAssignments')
+    .filter(
+      (row) =>
+        row.term_id === termId &&
+        row.grade_level === gradeLevel &&
+        row.room === room,
+    );
+  if (matchingAssignments.length === 0) {
+    return [];
   }
-  return 'hidden';
-}
 
-export function parseStudentReleased(raw: string | undefined): boolean {
-  return raw?.trim().toLowerCase() === 'true';
-}
+  const teacherNameById = new Map<string, string>();
+  for (const teacherRow of store.getRows('Users')) {
+    teacherNameById.set(teacherRow.user_id ?? '', teacherRow.full_name ?? '');
+  }
 
-export function parseMaxScores(row: SheetRow): MaxScoresByPeriod {
-  return {
-    pre_midterm: Number(row.max_pre_midterm ?? 0),
-    midterm: Number(row.max_midterm ?? 0),
-    post_midterm: Number(row.max_post_midterm ?? 0),
-    final: Number(row.max_final ?? 0),
-  };
-}
-
-export function parseOverrideUnlocks(row: SheetRow): OverrideUnlocksByPeriod {
-  return parseJsonRecord<OverrideUnlocksByPeriod>(row.override_unlock_json, {});
-}
-
-export function parseSubmissionStatuses(
-  row: SheetRow,
-): SubmissionStatusByPeriod {
-  const parsed = parseJsonRecord<Partial<SubmissionStatusByPeriod>>(
-    row.submission_status_json,
-    {},
+  const assignmentIds = new Set(
+    matchingAssignments.map((row) => row.assignment_id ?? ''),
   );
-  const normalize = (value: unknown): SubmissionStatus =>
-    value === 'draft' || value === 'submitted' ? value : 'not_started';
-  return {
-    pre_midterm: normalize(parsed.pre_midterm),
-    midterm: normalize(parsed.midterm),
-    post_midterm: normalize(parsed.post_midterm),
-    final: normalize(parsed.final),
-  };
-}
+  const scoresByAssignment = new Map<string, Map<string, SheetRow>>();
+  for (const scoreRow of store.getRows('Scores')) {
+    const assignmentId = scoreRow.assignment_id ?? '';
+    const studentId = scoreRow.student_id ?? '';
+    if (!studentId || !assignmentIds.has(assignmentId)) {
+      continue;
+    }
+    let byStudent = scoresByAssignment.get(assignmentId);
+    if (!byStudent) {
+      byStudent = new Map<string, SheetRow>();
+      scoresByAssignment.set(assignmentId, byStudent);
+    }
+    byStudent.set(studentId, scoreRow);
+  }
 
-export function parseSubmittedAtMap(row: SheetRow): SubmittedAtByPeriod {
-  return parseJsonRecord<SubmittedAtByPeriod>(row.submitted_at_json, {});
-}
-
-export function parseScoreCell(raw: string | undefined): number | null {
-  if (raw === undefined || raw === null || raw.trim() === '') {
-    return null;
-  }
-  const num = Number(raw);
-  return Number.isFinite(num) ? num : null;
-}
-
-export function resolveEffectivePeriodStatus(
-  termIsActive: boolean,
-  globalStatus: GradingPeriodStatus,
-  overrideUnlocked: boolean,
-): GradingPeriodStatus {
-  if (globalStatus === 'hidden') {
-    return 'hidden';
-  }
-  if (!termIsActive) {
-    return 'locked';
-  }
-  if (overrideUnlocked) {
-    return 'open';
-  }
-  return globalStatus;
+  return joinRoomAssignmentsWithScores(
+    matchingAssignments,
+    (teacherId) => teacherNameById.get(teacherId) ?? '',
+    (assignmentId) =>
+      scoresByAssignment.get(assignmentId) ?? new Map<string, SheetRow>(),
+  );
 }
 
 export function getTermRowOrThrow(store: SheetStore, termId: string): SheetRow {
   const row = store.getRows('Terms').find((t) => t.term_id === termId);
   if (!row) {
     throw new ApiError('NOT_FOUND', 'ไม่พบข้อมูลภาคเรียน');
+  }
+  return row;
+}
+
+export function getAssignmentRowOrThrow(
+  store: SheetStore,
+  assignmentId: string,
+): SheetRow {
+  const row = store
+    .getRows('TeachingAssignments')
+    .find((a) => a.assignment_id === assignmentId);
+  if (!row) {
+    throw new ApiError('NOT_FOUND', 'ไม่พบรายวิชาที่สอน');
   }
   return row;
 }
@@ -229,14 +266,9 @@ export function buildTermDto(
   );
 }
 
-export interface TermSnapshotOptions {
-  includeControls?: boolean;
-  includeStudents?: boolean;
-  includeTeachers?: boolean;
-  includeAssignments?: boolean;
-  includeScores?: boolean;
-  roomFilter?: { gradeLevel: string; room: string };
-  assignmentIdFilter?: string;
+export interface TermSnapshotScope {
+  room?: { gradeLevel: string; room: string };
+  assignmentId?: string;
 }
 
 export interface TermSnapshot {
@@ -272,34 +304,51 @@ export interface TermSnapshot {
 export function loadTermSnapshot(
   store: SheetStore,
   termId: string,
-  options: TermSnapshotOptions = {},
+  scope: TermSnapshotScope = {},
 ): TermSnapshot {
   const termRow = getTermRowOrThrow(store, termId);
   const isActive = termRow.is_active === 'true';
-  const includeControls = options.includeControls ?? true;
-  const roomFilterKey = options.roomFilter
-    ? roomKey(options.roomFilter.gradeLevel, options.roomFilter.room)
+  const roomFilterKey = scope.room
+    ? roomKey(scope.room.gradeLevel, scope.room.room)
     : null;
 
-  const controlByKey = new Map<GradingPeriodKey, SheetRow>();
-  if (includeControls) {
+  let controlByKeyCache: Map<GradingPeriodKey, SheetRow> | null = null;
+  const ensureControls = (): Map<GradingPeriodKey, SheetRow> => {
+    if (controlByKeyCache) {
+      return controlByKeyCache;
+    }
+    controlByKeyCache = new Map<GradingPeriodKey, SheetRow>();
     for (const row of store.getRows('PeriodControls')) {
       if (row.term_id === termId && row.period_key) {
-        controlByKey.set(row.period_key as GradingPeriodKey, row);
+        controlByKeyCache.set(row.period_key as GradingPeriodKey, row);
       }
     }
-  }
+    return controlByKeyCache;
+  };
 
-  const teacherNameById = new Map<string, string>();
-  if (options.includeTeachers) {
-    for (const u of store.getRows('Users')) {
-      teacherNameById.set(u.user_id ?? '', u.full_name ?? '');
+  let teacherNameByIdCache: Map<string, string> | null = null;
+  const ensureTeachers = (): Map<string, string> => {
+    if (teacherNameByIdCache) {
+      return teacherNameByIdCache;
     }
-  }
+    teacherNameByIdCache = new Map<string, string>();
+    for (const u of store.getRows('Users')) {
+      teacherNameByIdCache.set(u.user_id ?? '', u.full_name ?? '');
+    }
+    return teacherNameByIdCache;
+  };
 
-  const activeStudentsByRoom = new Map<string, StudentRecord[]>();
-  const roomOptionsByKey = new Map<string, RoomOption>();
-  if (options.includeStudents) {
+  let studentsStateCache: {
+    activeByRoom: Map<string, StudentRecord[]>;
+    roomOptionsByKey: Map<string, RoomOption>;
+  } | null = null;
+  const ensureStudents = () => {
+    if (studentsStateCache) {
+      return studentsStateCache;
+    }
+    const activeByRoom = new Map<string, StudentRecord[]>();
+    const roomOptionsByKey = new Map<string, RoomOption>();
+
     for (const row of store.getRows('Students')) {
       if (row.term_id !== termId) {
         continue;
@@ -319,30 +368,34 @@ export function loadTermSnapshot(
 
       if (row.status !== 'withdrawn') {
         roomOption.activeStudentCount += 1;
-        let students = activeStudentsByRoom.get(key);
+        let students = activeByRoom.get(key);
         if (!students) {
           students = [];
-          activeStudentsByRoom.set(key, students);
+          activeByRoom.set(key, students);
         }
         students.push(toStudentRecord(row));
       }
     }
 
-    for (const students of activeStudentsByRoom.values()) {
+    for (const students of activeByRoom.values()) {
       students.sort(sortStudents);
     }
-  }
 
-  const assignmentRows: SheetRow[] = [];
-  if (options.includeAssignments) {
+    studentsStateCache = { activeByRoom, roomOptionsByKey };
+    return studentsStateCache;
+  };
+
+  let assignmentRowsCache: SheetRow[] | null = null;
+  const ensureAssignments = (): SheetRow[] => {
+    if (assignmentRowsCache) {
+      return assignmentRowsCache;
+    }
+    assignmentRowsCache = [];
     for (const row of store.getRows('TeachingAssignments')) {
       if (row.term_id !== termId) {
         continue;
       }
-      if (
-        options.assignmentIdFilter &&
-        row.assignment_id !== options.assignmentIdFilter
-      ) {
+      if (scope.assignmentId && row.assignment_id !== scope.assignmentId) {
         continue;
       }
       if (
@@ -351,15 +404,27 @@ export function loadTermSnapshot(
       ) {
         continue;
       }
-      assignmentRows.push(row);
+      assignmentRowsCache.push(row);
     }
-  }
+    return assignmentRowsCache;
+  };
 
+  let scoresLoaded = false;
   const scoresByAssignment = new Map<string, Map<string, SheetRow>>();
-  const indexScores = (targetAssignmentIds: ReadonlySet<string> | null) => {
+  const ensureScores = () => {
+    if (scoresLoaded) {
+      return;
+    }
+    scoresLoaded = true;
+    const targetIds = scope.assignmentId
+      ? new Set([scope.assignmentId])
+      : new Set(ensureAssignments().map((a) => a.assignment_id ?? ''));
+    if (targetIds.size === 0) {
+      return;
+    }
     for (const sc of store.getRows('Scores')) {
       const aid = sc.assignment_id ?? '';
-      if (targetAssignmentIds && !targetAssignmentIds.has(aid)) {
+      if (!targetIds.has(aid)) {
         continue;
       }
       let byStudent = scoresByAssignment.get(aid);
@@ -371,19 +436,10 @@ export function loadTermSnapshot(
     }
   };
 
-  if (options.includeScores) {
-    if (options.assignmentIdFilter) {
-      indexScores(new Set([options.assignmentIdFilter]));
-    } else if (options.includeAssignments) {
-      indexScores(new Set(assignmentRows.map((a) => a.assignment_id ?? '')));
-    } else {
-      indexScores(null);
-    }
-  }
-
   const getGlobalPeriodStatus = (
     periodKey: GradingPeriodKey,
-  ): GradingPeriodStatus => parsePeriodStatus(controlByKey.get(periodKey)?.status);
+  ): GradingPeriodStatus =>
+    parsePeriodStatus(ensureControls().get(periodKey)?.status);
 
   const getVisibleGlobalPeriodKeys = (): GradingPeriodKey[] =>
     GRADING_PERIOD_ORDER.filter(
@@ -391,22 +447,22 @@ export function loadTermSnapshot(
     );
 
   const toTermDto = (viewerRole: AccountRole): AcademicTerm =>
-    buildTermDtoFromControlMap(termRow, controlByKey, viewerRole);
+    buildTermDtoFromControlMap(termRow, ensureControls(), viewerRole);
 
   const getActiveStudents = (
     gradeLevel: string,
     room: string,
   ): readonly StudentRecord[] =>
-    activeStudentsByRoom.get(roomKey(gradeLevel, room)) ?? [];
+    ensureStudents().activeByRoom.get(roomKey(gradeLevel, room)) ?? [];
 
   const getActiveStudentCount = (gradeLevel: string, room: string): number =>
     getActiveStudents(gradeLevel, room).length;
 
   const hasRoom = (gradeLevel: string, room: string): boolean =>
-    roomOptionsByKey.has(roomKey(gradeLevel, room));
+    ensureStudents().roomOptionsByKey.has(roomKey(gradeLevel, room));
 
   const listRoomOptions = (): RoomOption[] =>
-    [...roomOptionsByKey.values()].sort(
+    [...ensureStudents().roomOptionsByKey.values()].sort(
       (a, b) =>
         a.gradeLevel.localeCompare(b.gradeLevel, 'th') ||
         a.room.localeCompare(b.room, 'th', { numeric: true }),
@@ -414,8 +470,13 @@ export function loadTermSnapshot(
 
   const getAssignmentScoresByStudentId = (
     assignmentId: string,
-  ): ReadonlyMap<string, SheetRow> =>
-    scoresByAssignment.get(assignmentId) ?? new Map<string, SheetRow>();
+  ): ReadonlyMap<string, SheetRow> => {
+    if (!scoresLoaded && scoresByAssignment.has(assignmentId)) {
+      return scoresByAssignment.get(assignmentId)!;
+    }
+    ensureScores();
+    return scoresByAssignment.get(assignmentId) ?? new Map<string, SheetRow>();
+  };
 
   const reloadAssignmentScores = (
     assignmentId: string,
@@ -427,61 +488,44 @@ export function loadTermSnapshot(
       }
     }
     scoresByAssignment.set(assignmentId, byStudent);
+    if (scope.assignmentId === assignmentId) {
+      scoresLoaded = true;
+    }
     return byStudent;
   };
 
-  const toVisiblePeriods = (assignmentRow: SheetRow): VisiblePeriodInfo[] => {
-    const maxScores = parseMaxScores(assignmentRow);
-    const overrideUnlocks = parseOverrideUnlocks(assignmentRow);
-    const submissionStatuses = parseSubmissionStatuses(assignmentRow);
-    const submittedAtByPeriod = parseSubmittedAtMap(assignmentRow);
-
-    const visible: VisiblePeriodInfo[] = [];
-    for (const periodKey of GRADING_PERIOD_ORDER) {
-      const globalStatus = getGlobalPeriodStatus(periodKey);
-      const effective = resolveEffectivePeriodStatus(
-        isActive,
-        globalStatus,
-        Boolean(overrideUnlocks[periodKey]),
-      );
-      if (effective === 'hidden') {
-        continue;
-      }
-      visible.push({
-        periodKey,
-        status: effective,
-        maxScore: maxScores[periodKey],
-        submissionStatus: submissionStatuses[periodKey],
-        submittedAt: submittedAtByPeriod[periodKey],
-      });
-    }
-    return visible;
-  };
+  const toVisiblePeriods = (assignmentRow: SheetRow): VisiblePeriodInfo[] =>
+    buildVisiblePeriods(
+      parseTeachingAssignmentFields(assignmentRow),
+      isActive,
+      getGlobalPeriodStatus,
+    );
 
   const toAssignmentSummary = (
     assignmentRow: SheetRow,
   ): TeachingAssignmentSummary => {
     const gradeLevel = assignmentRow.grade_level ?? '';
     const room = assignmentRow.room ?? '';
-    const maxScores = parseMaxScores(assignmentRow);
-    const overrideUnlocks = parseOverrideUnlocks(assignmentRow);
-    const submissionStatuses = parseSubmissionStatuses(assignmentRow);
-    const submittedAtByPeriod = parseSubmittedAtMap(assignmentRow);
+    const fields = parseTeachingAssignmentFields(assignmentRow);
 
     return {
       id: assignmentRow.assignment_id ?? '',
       termId: assignmentRow.term_id ?? '',
       teacherId: assignmentRow.teacher_id ?? '',
-      teacherName: teacherNameById.get(assignmentRow.teacher_id ?? '') ?? '',
+      teacherName: ensureTeachers().get(assignmentRow.teacher_id ?? '') ?? '',
       gradeLevel,
       room,
       subjectCode: assignmentRow.subject_code ?? '',
       subjectName: assignmentRow.subject_name ?? '',
-      maxScores,
-      overrideUnlocks,
-      submissionStatuses,
-      submittedAtByPeriod,
-      visiblePeriods: toVisiblePeriods(assignmentRow),
+      maxScores: fields.maxScores,
+      overrideUnlocks: fields.overrideUnlocks,
+      submissionStatuses: fields.submissionStatuses,
+      submittedAtByPeriod: fields.submittedAtByPeriod,
+      visiblePeriods: buildVisiblePeriods(
+        fields,
+        isActive,
+        getGlobalPeriodStatus,
+      ),
       activeStudentCount: getActiveStudentCount(gradeLevel, room),
       createdAt: assignmentRow.created_at ?? '',
       updatedAt: assignmentRow.updated_at ?? '',
@@ -529,7 +573,7 @@ export function loadTermSnapshot(
   };
 
   const toAdminAssignmentRows = (): AdminAssignmentRow[] =>
-    assignmentRows.map((row) => {
+    ensureAssignments().map((row) => {
       const gradeLevel = row.grade_level ?? '';
       const room = row.room ?? '';
       const activeStudents = getActiveStudents(gradeLevel, room);
@@ -581,39 +625,41 @@ export function loadTermSnapshot(
       seatNumber: s.seatNumber,
     }));
 
-    const matchingAssignments = assignmentRows
-      .filter((a) => a.grade_level === gradeLevel && a.room === room)
-      .sort(compareAssignmentRows);
+    const matchingAssignments = ensureAssignments().filter(
+      (a) => a.grade_level === gradeLevel && a.room === room,
+    );
+    const teacherNames = ensureTeachers();
 
-    const assignments: RoomScoreReportAssignment[] = matchingAssignments.map(
-      (row) => {
-        const assignmentId = row.assignment_id ?? '';
-        const scoreByStudentId = getAssignmentScoresByStudentId(assignmentId);
+    const assignments: RoomScoreReportAssignment[] =
+      joinRoomAssignmentsWithScores(
+        matchingAssignments,
+        (teacherId) => teacherNames.get(teacherId) ?? '',
+        getAssignmentScoresByStudentId,
+      ).map((entry) => {
         const scoresByStudentId: Record<
           string,
           Partial<ScoreValuesByPeriod>
         > = {};
 
         for (const student of students) {
-          const rawScore = scoreByStudentId.get(student.studentId);
+          const parsedScores = entry.scoresByStudentId.get(student.studentId);
           const scores: Partial<ScoreValuesByPeriod> = {};
           for (const key of visiblePeriodKeys) {
-            scores[key] = parseScoreCell(rawScore?.[key]);
+            scores[key] = parsedScores?.[key] ?? null;
           }
           scoresByStudentId[student.studentId] = scores;
         }
 
         return {
-          assignmentId,
-          subjectCode: row.subject_code ?? '',
-          subjectName: row.subject_name ?? '',
-          teacherName: teacherNameById.get(row.teacher_id ?? '') ?? '',
-          maxScores: parseMaxScores(row),
-          submissionStatuses: parseSubmissionStatuses(row),
+          assignmentId: entry.assignmentId,
+          subjectCode: entry.subjectCode,
+          subjectName: entry.subjectName,
+          teacherName: entry.teacherName,
+          maxScores: entry.maxScores,
+          submissionStatuses: entry.submissionStatuses,
           scoresByStudentId,
         };
-      },
-    );
+      });
 
     return {
       term: toTermDto(viewerRole),
@@ -629,7 +675,9 @@ export function loadTermSnapshot(
   return {
     termRow,
     isActive,
-    assignmentRows,
+    get assignmentRows(): readonly SheetRow[] {
+      return ensureAssignments();
+    },
     getGlobalPeriodStatus,
     getVisibleGlobalPeriodKeys,
     toTermDto,

@@ -15,19 +15,14 @@ import {
   requireAdminRow,
   type ServiceContext,
 } from './context.js';
-import type { SheetRow } from './sheetStore.js';
-import { loadTermSnapshot, parseOverrideUnlocks } from './termSnapshot.js';
+import { patchOverrideUnlock } from './teachingAssignmentPolicy.js';
+import { getAssignmentRowOrThrow, loadTermSnapshot } from './termSnapshot.js';
 
 export function createAdminDashboardService(ctx: ServiceContext) {
   return {
     getAdminDashboard(token: string, termId: string): AdminDashboardData {
       requireAdminRow(ctx, token);
-      const snapshot = loadTermSnapshot(ctx.store, termId, {
-        includeStudents: true,
-        includeTeachers: true,
-        includeAssignments: true,
-        includeScores: true,
-      });
+      const snapshot = loadTermSnapshot(ctx.store, termId);
 
       return {
         term: snapshot.toTermDto('admin'),
@@ -44,17 +39,13 @@ export function createAdminDashboardService(ctx: ServiceContext) {
           throw new ApiError('VALIDATION_ERROR', 'ช่วงคะแนนไม่ถูกต้อง');
         }
 
-        const targetRow = ctx.store
-          .getRows('TeachingAssignments')
-          .find((a) => a.assignment_id === input.assignmentId);
-        if (!targetRow) {
-          throw new ApiError('NOT_FOUND', 'ไม่พบรายวิชาที่สอน');
-        }
+        const targetRow = getAssignmentRowOrThrow(
+          ctx.store,
+          input.assignmentId,
+        );
 
         const snapshot = loadTermSnapshot(ctx.store, targetRow.term_id ?? '', {
-          includeStudents: true,
-          includeTeachers: true,
-          roomFilter: {
+          room: {
             gradeLevel: targetRow.grade_level ?? '',
             room: targetRow.room ?? '',
           },
@@ -67,23 +58,17 @@ export function createAdminDashboardService(ctx: ServiceContext) {
         }
 
         const nowIso = ctx.clock.now().toISOString();
-        const overrides = parseOverrideUnlocks(targetRow);
-        if (input.unlocked) {
-          overrides[input.periodKey] = true;
-        } else {
-          delete overrides[input.periodKey];
-        }
-
         let updatedRow = targetRow;
         ctx.store.updateRows(
           'TeachingAssignments',
           (row) => row.assignment_id === input.assignmentId,
           (row) => {
-            updatedRow = {
-              ...row,
-              override_unlock_json: JSON.stringify(overrides),
-              updated_at: nowIso,
-            };
+            updatedRow = patchOverrideUnlock(
+              row,
+              input.periodKey,
+              input.unlocked,
+              nowIso,
+            );
             return updatedRow;
           },
         );
@@ -109,11 +94,7 @@ export function createAdminDashboardService(ctx: ServiceContext) {
       const room = input.room.trim();
 
       const snapshot = loadTermSnapshot(ctx.store, input.termId, {
-        includeStudents: true,
-        includeTeachers: true,
-        includeAssignments: true,
-        includeScores: true,
-        roomFilter: { gradeLevel, room },
+        room: { gradeLevel, room },
       });
 
       const assignments: TeachingAssignmentDetail[] =

@@ -4,8 +4,9 @@ import {
   type StudentSessionScope,
 } from '@shared/index.js';
 import type { ServiceContext } from './context.js';
+import { timingSafeEqualStrings } from './passwordCredentials.js';
 import type { CryptoProvider } from './ports.js';
-import type { SheetRow } from './sheetStore.js';
+import type { StudentAccountCredential } from './studentPortalCache.js';
 
 const TOKEN_PREFIX = 'st1';
 
@@ -148,17 +149,6 @@ function decodeBase64Url(encoded: string): string | null {
   }
 }
 
-export function timingSafeEqualStrings(a: string, b: string): boolean {
-  if (a.length !== b.length) {
-    return false;
-  }
-  let diff = 0;
-  for (let i = 0; i < a.length; i += 1) {
-    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  }
-  return diff === 0;
-}
-
 export interface StudentTokenClaims {
   sub: string;
   scope: StudentSessionScope;
@@ -169,15 +159,13 @@ export interface StudentTokenClaims {
 
 export function computeCredentialVersion(
   crypto: CryptoProvider,
-  accountRow: SheetRow | undefined,
+  account: Pick<StudentAccountCredential, 'passwordUpdatedAt' | 'salt'> | undefined,
 ): string {
-  if (!accountRow) {
+  if (!account) {
     return '';
   }
   return crypto
-    .sha256Hex(
-      `${accountRow.password_updated_at ?? ''}:${accountRow.salt ?? ''}`,
-    )
+    .sha256Hex(`${account.passwordUpdatedAt}:${account.salt}`)
     .slice(0, 16);
 }
 
@@ -189,14 +177,14 @@ export function signStudentToken(
   ctx: ServiceContext,
   studentCode: string,
   scope: StudentSessionScope,
-  accountRow: SheetRow | undefined,
+  account: Pick<StudentAccountCredential, 'passwordUpdatedAt' | 'salt'> | undefined,
   nowMs: number,
 ): { token: string; expiresAt: string } {
   const exp = nowMs + STUDENT_AUTH_LIMITS.SESSION_DURATION_MS;
   const claims: StudentTokenClaims = {
     sub: studentCode,
     scope,
-    cv: computeCredentialVersion(ctx.crypto, accountRow),
+    cv: computeCredentialVersion(ctx.crypto, account),
     iat: nowMs,
     exp,
   };
