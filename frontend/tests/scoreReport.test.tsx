@@ -3,6 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { createTestApiClient } from './testApiClient.js';
 import { App } from '../src/app/App.js';
+import {
+  resolveStudentReportDensity,
+  StudentScoreReportPage,
+} from '../src/app/reports/StudentScoreReportPage.js';
 
 describe('Printable Score Reports UI', () => {
   it('renders all-subjects Student Score Reports for any Teacher and Admin with 4 signatures, advisor persistence, student filter, and unsubmitted warnings', async () => {
@@ -454,5 +458,114 @@ describe('Printable Score Reports UI', () => {
 
     await user.click(screen.getByRole('button', { name: 'โหมดใบแจ้งรายบุคคล' }));
     expect(await screen.findAllByText(/ลงชื่อผู้ปกครอง/)).toHaveLength(2);
+  });
+
+  it('applies auto-compact and auto-dense A4 single-page classes based on subject count (up to 20+ subjects)', () => {
+    expect(resolveStudentReportDensity(10)).toBe('normal');
+    expect(resolveStudentReportDensity(11)).toBe('compact');
+    expect(resolveStudentReportDensity(15)).toBe('compact');
+    expect(resolveStudentReportDensity(16)).toBe('dense');
+    expect(resolveStudentReportDensity(20)).toBe('dense');
+
+    const makeReport = (count: number) => ({
+      term: {
+        id: 't1',
+        academicYear: '2569',
+        termNumber: '1',
+        displayLabel: '1/2569',
+        isActive: true,
+        createdAt: '',
+        periodControls: [],
+      },
+      gradeLevel: 'ม.3',
+      room: '1',
+      visiblePeriodKeys: [
+        'pre_midterm',
+        'midterm',
+        'post_midterm',
+        'final',
+      ] as const,
+      students: [
+        {
+          studentId: 's1',
+          studentCode: '69001',
+          fullName: 'เด็กชายกิตติ ใจดี',
+          seatNumber: 1,
+        },
+      ],
+      assignments: Array.from({ length: count }, (_, idx) => ({
+        assignmentId: `a-${idx + 1}`,
+        subjectCode: `ว231${String(idx + 1).padStart(2, '0')}`,
+        subjectName: `รายวิชาทดสอบที่ ${idx + 1}`,
+        teacherName: 'ครูสมศรี ใจดี',
+        maxScores: { pre_midterm: 25, midterm: 20, post_midterm: 25, final: 30 },
+        submissionStatuses: {
+          pre_midterm: 'submitted' as const,
+          midterm: 'submitted' as const,
+          post_midterm: 'submitted' as const,
+          final: 'submitted' as const,
+        },
+        scoresByStudentId: {
+          s1: { pre_midterm: 20, midterm: 18, post_midterm: 22, final: 25 },
+        },
+      })),
+      advisors: {
+        advisor1TeacherId: '',
+        advisor1Name: '',
+        advisor2TeacherId: '',
+        advisor2Name: '',
+      },
+    });
+
+    const baseProps = {
+      activePeriodKeys: [
+        'pre_midterm',
+        'midterm',
+        'post_midterm',
+        'final',
+      ] as const,
+      schoolProfile: {
+        schoolName: 'โรงเรียนตัวอย่างวิทยา',
+        logoDataUrl: null,
+        directorName: 'นายประสิทธิ์ ผอ.',
+        directorTitle: 'ผู้อำนวยการโรงเรียน',
+      },
+      printDateText: '13 ธันวาคม 2569',
+      signatureSlots: [
+        { displayName: 'ครูที่ปรึกษา 1', roleLabel: 'ครูที่ปรึกษา' },
+        { displayName: 'ครูที่ปรึกษา 2', roleLabel: 'ครูที่ปรึกษา' },
+        { displayName: 'นายประสิทธิ์ ผอ.', roleLabel: 'ผู้อำนวยการโรงเรียน' },
+        {
+          displayName: '....................',
+          roleLabel: 'ผู้ปกครองนักเรียน',
+          dateLine: 'วันที่รับทราบ ........ / ........ / ........',
+        },
+      ],
+    };
+
+    const compactReport = makeReport(14);
+    const { rerender } = render(
+      <StudentScoreReportPage
+        {...baseProps}
+        report={{ ...compactReport, visiblePeriodKeys: [...compactReport.visiblePeriodKeys] }}
+        student={compactReport.students[0]!}
+      />,
+    );
+    expect(screen.getByRole('article')).toHaveAttribute('data-density', 'compact');
+    expect(screen.getByRole('article')).toHaveClass('student-report-compact');
+
+    const denseReport = makeReport(20);
+    rerender(
+      <StudentScoreReportPage
+        {...baseProps}
+        report={{ ...denseReport, visiblePeriodKeys: [...denseReport.visiblePeriodKeys] }}
+        student={denseReport.students[0]!}
+      />,
+    );
+    expect(screen.getByRole('article')).toHaveAttribute('data-density', 'dense');
+    expect(screen.getByRole('article')).toHaveClass('student-report-dense');
+    expect(within(screen.getByRole('article')).getAllByRole('row')).toHaveLength(
+      21,
+    );
   });
 });

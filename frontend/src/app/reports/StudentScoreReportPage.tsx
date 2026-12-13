@@ -12,6 +12,20 @@ import {
 import { SchoolBrandBlock } from '../SchoolBrandHeader.js';
 import { BLANK_SIGNATURE_LINE } from './useRoomAdvisors.js';
 
+export type StudentReportDensity = 'normal' | 'compact' | 'dense';
+
+export function resolveStudentReportDensity(
+  assignmentCount: number,
+): StudentReportDensity {
+  if (assignmentCount >= 16) {
+    return 'dense';
+  }
+  if (assignmentCount >= 11) {
+    return 'compact';
+  }
+  return 'normal';
+}
+
 export interface SignatureSlotDisplay {
   displayName: string;
   roleLabel: string;
@@ -61,8 +75,15 @@ export function StudentScoreReportPage({
   printDateText,
   signatureSlots,
 }: StudentScoreReportPageProps) {
+  const density = resolveStudentReportDensity(report.assignments.length);
+  const densityClass =
+    density === 'normal' ? '' : ` student-report-${density}`;
+
   return (
-    <article className="paper-canvas student-report-page">
+    <article
+      className={`paper-canvas student-report-page${densityClass}`}
+      data-density={density}
+    >
       <header className="student-report-header">
         <SchoolBrandBlock
           schoolProfile={schoolProfile}
