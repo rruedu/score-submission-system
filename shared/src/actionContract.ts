@@ -3,12 +3,15 @@ import type {
   BulkImportStudentsInput,
   BulkImportTeachersInput,
   ChangePasswordInput,
+  CopyStudentsFromTermInput,
   CreateTeacherInput,
   CreateTeachingAssignmentInput,
   CreateTeachingAssignmentsInput,
   CreateTermInput,
+  DeleteTeachingAssignmentInput,
   GetConsolidatedExportInput,
   GetRoomScoreReportInput,
+  ListAuditLogsInput,
   ListStudentsInput,
   LoginInput,
   ResetTeacherPasswordInput,
@@ -21,6 +24,7 @@ import type {
   SubmitGradingPeriodInput,
   UpdateDirectorSignatureInput,
   UpdateMySignatureInput,
+  UpdateRoomAdvisorsInput,
   UpdateSchoolProfileInput,
   UpdateTeacherInput,
   UpdateTeacherSignatureInput,
@@ -33,15 +37,18 @@ import {
   type AcademicTerm,
   type AccountStatus,
   type AdminDashboardData,
+  type AuditLogEntry,
   type AuthenticatedAccount,
   type BulkImportResult,
   type BulkStudentRowInput,
   type BulkTeacherRowInput,
   type ConsolidatedExportData,
+  type CopyStudentsResult,
   type GradingPeriodKey,
   type GradingPeriodStatus,
   type LoginResult,
   type MaxScoresByPeriod,
+  type RoomAdvisorsRecord,
   type RoomOption,
   type RoomScoreReportData,
   type SchoolProfile,
@@ -91,6 +98,10 @@ export interface ActionContractMap {
   listAvailableRooms: { payload: TokenTermPayload; result: RoomOption[] };
   upsertStudent: { payload: UpsertStudentInput; result: StudentRecord };
   bulkImportStudents: { payload: BulkImportStudentsInput; result: BulkImportResult };
+  copyStudentsFromTerm: {
+    payload: CopyStudentsFromTermInput;
+    result: CopyStudentsResult;
+  };
 
   listTeachingAssignments: {
     payload: TokenTermPayload;
@@ -107,6 +118,10 @@ export interface ActionContractMap {
   updateTeachingAssignment: {
     payload: UpdateTeachingAssignmentInput;
     result: TeachingAssignmentSummary;
+  };
+  deleteTeachingAssignment: {
+    payload: DeleteTeachingAssignmentInput;
+    result: null;
   };
   getTeachingAssignmentDetail: {
     payload: TokenAssignmentPayload;
@@ -133,6 +148,14 @@ export interface ActionContractMap {
   getRoomScoreReport: {
     payload: GetRoomScoreReportInput;
     result: RoomScoreReportData;
+  };
+  updateRoomAdvisors: {
+    payload: UpdateRoomAdvisorsInput;
+    result: RoomAdvisorsRecord;
+  };
+  listAuditLogs: {
+    payload: ListAuditLogsInput;
+    result: AuditLogEntry[];
   };
 
   getSchoolProfile: { payload: EmptyPayload; result: SchoolProfile };
@@ -218,6 +241,20 @@ function nullableString(
 
 function requireNumber(payload: Record<string, unknown>, key: string): number {
   const value = payload[key];
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    validationError(key);
+  }
+  return value;
+}
+
+function optionalNumber(
+  payload: Record<string, unknown>,
+  key: string,
+): number | undefined {
+  const value = payload[key];
+  if (value === undefined) {
+    return undefined;
+  }
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     validationError(key);
   }
@@ -503,6 +540,11 @@ export const ACTION_DECODERS: ActionDecoderMap = {
     termId: requireString(p, 'termId'),
     rows: requireBulkStudentRows(p, 'rows'),
   }),
+  copyStudentsFromTerm: (p) => ({
+    token: requireString(p, 'token'),
+    sourceTermId: requireString(p, 'sourceTermId'),
+    targetTermId: requireString(p, 'targetTermId'),
+  }),
 
   listTeachingAssignments: decodeTokenTerm,
   createTeachingAssignment: (p) => ({
@@ -529,6 +571,10 @@ export const ACTION_DECODERS: ActionDecoderMap = {
     subjectName: requireString(p, 'subjectName'),
     maxScores: requireMaxScores(p, 'maxScores'),
   }),
+  deleteTeachingAssignment: (p) => ({
+    token: requireString(p, 'token'),
+    assignmentId: requireString(p, 'assignmentId'),
+  }),
   getTeachingAssignmentDetail: (p) => ({
     token: requireString(p, 'token'),
     assignmentId: requireString(p, 'assignmentId'),
@@ -553,6 +599,20 @@ export const ACTION_DECODERS: ActionDecoderMap = {
   }),
   getConsolidatedExportData: decodeRoomScope,
   getRoomScoreReport: decodeRoomScope,
+  updateRoomAdvisors: (p) => ({
+    token: requireString(p, 'token'),
+    termId: requireString(p, 'termId'),
+    gradeLevel: requireString(p, 'gradeLevel'),
+    room: requireString(p, 'room'),
+    advisor1TeacherId: requireString(p, 'advisor1TeacherId'),
+    advisor1Name: requireString(p, 'advisor1Name'),
+    advisor2TeacherId: requireString(p, 'advisor2TeacherId'),
+    advisor2Name: requireString(p, 'advisor2Name'),
+  }),
+  listAuditLogs: (p) => ({
+    token: requireString(p, 'token'),
+    limit: optionalNumber(p, 'limit'),
+  }),
 
   getSchoolProfile: () => ({}),
   updateSchoolProfile: (p) => ({
@@ -624,6 +684,8 @@ export function createApiClient(transport: ActionTransport): ApiClient {
       transport.invoke('listAvailableRooms', { token, termId }),
     upsertStudent: (input) => transport.invoke('upsertStudent', input),
     bulkImportStudents: (input) => transport.invoke('bulkImportStudents', input),
+    copyStudentsFromTerm: (input) =>
+      transport.invoke('copyStudentsFromTerm', input),
 
     listTeachingAssignments: (token, termId) =>
       transport.invoke('listTeachingAssignments', { token, termId }),
@@ -633,6 +695,9 @@ export function createApiClient(transport: ActionTransport): ApiClient {
       transport.invoke('createTeachingAssignments', input),
     updateTeachingAssignment: (input) =>
       transport.invoke('updateTeachingAssignment', input),
+    deleteTeachingAssignment: async (input) => {
+      await transport.invoke('deleteTeachingAssignment', input);
+    },
     getTeachingAssignmentDetail: (token, assignmentId) =>
       transport.invoke('getTeachingAssignmentDetail', { token, assignmentId }),
     saveScoreBatch: (input) => transport.invoke('saveScoreBatch', input),
@@ -645,6 +710,8 @@ export function createApiClient(transport: ActionTransport): ApiClient {
     getConsolidatedExportData: (input) =>
       transport.invoke('getConsolidatedExportData', input),
     getRoomScoreReport: (input) => transport.invoke('getRoomScoreReport', input),
+    updateRoomAdvisors: (input) => transport.invoke('updateRoomAdvisors', input),
+    listAuditLogs: (input) => transport.invoke('listAuditLogs', input),
 
     getSchoolProfile: () => transport.invoke('getSchoolProfile', {}),
     updateSchoolProfile: (input) => transport.invoke('updateSchoolProfile', input),

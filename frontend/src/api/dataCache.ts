@@ -37,6 +37,7 @@ const cacheKeys = {
     room: string,
   ) => `${token}::roomReport::${termId}::${gradeLevel}::${room}`,
   signatures: (token: string) => `${token}::signatures`,
+  auditLogs: (token: string, limit: number) => `${token}::auditLogs::${limit}`,
 };
 
 function peekCached<T>(api: ApiClient, key: string): T | undefined {
@@ -194,6 +195,12 @@ const CACHE_POLICY: CachePolicyMap = {
       prefixes: STUDENT_INVALIDATION_PREFIXES,
     }),
   },
+  copyStudentsFromTerm: {
+    invalidate: ([input]) => ({
+      token: input.token,
+      prefixes: STUDENT_INVALIDATION_PREFIXES,
+    }),
+  },
 
   listTeachingAssignments: {
     readKey: ([token, termId]) => cacheKeys.assignments(token, termId),
@@ -211,6 +218,12 @@ const CACHE_POLICY: CachePolicyMap = {
     }),
   },
   updateTeachingAssignment: {
+    invalidate: ([input]) => ({
+      token: input.token,
+      prefixes: ['assignments', 'detail', 'dashboard', 'roomReport'],
+    }),
+  },
+  deleteTeachingAssignment: {
     invalidate: ([input]) => ({
       token: input.token,
       prefixes: ['assignments', 'detail', 'dashboard', 'roomReport'],
@@ -254,6 +267,15 @@ const CACHE_POLICY: CachePolicyMap = {
         input.gradeLevel,
         input.room,
       ),
+  },
+  updateRoomAdvisors: {
+    invalidate: ([input]) => ({
+      token: input.token,
+      prefixes: ['roomReport'],
+    }),
+  },
+  listAuditLogs: {
+    readKey: ([input]) => cacheKeys.auditLogs(input.token, input.limit ?? 200),
   },
 
   getSignatureDirectory: {

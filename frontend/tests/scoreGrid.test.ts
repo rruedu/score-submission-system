@@ -106,6 +106,10 @@ describe('scoreGrid pure state, paste, navigation, and validation module', () =>
     expect(initialState.rowTotals['s-1']).toBe(35);
     expect(initialState.rowTotals['s-2']).toBe(18);
     expect(initialState.openPeriodsAllFilled.pre_midterm).toBe(false);
+    expect(initialState.openPeriodFilledCounts.pre_midterm).toEqual({
+      filledCount: 1,
+      totalCount: 2,
+    });
 
     // Fill s-2 pre_midterm = 22 and clear s-1 pre_midterm -> dirty = 2, allFilled = false
     const editedDrafts = {

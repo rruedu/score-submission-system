@@ -4,7 +4,11 @@ import {
   validateStudentImportRows,
   type ParsedStudentPreviewRow,
 } from '../../utils/importTemplates.js';
-import { runWithPopup } from '../../utils/popup.js';
+import {
+  confirmDialog,
+  runWithPopup,
+  showSuccessToast,
+} from '../../utils/popup.js';
 import { LoadingCard, RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
 import { useAcademicTerms } from '../useAcademicTerms.js';
 import { useCachedQuery } from '../useCachedQuery.js';
@@ -45,6 +49,8 @@ export function StudentRosterView({
   const refreshing = studentsQuery.refreshing;
   const [gradeFilter, setGradeFilter] = useState('');
   const [roomFilter, setRoomFilter] = useState('');
+  const [studentSearch, setStudentSearch] = useState('');
+  const [copySourceTermId, setCopySourceTermId] = useState('');
   const [actionError, setErrorMessage] = useState<string | null>(null);
   const errorMessage = actionError ?? studentsQuery.error ?? termsError;
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -82,15 +88,65 @@ export function StudentRosterView({
     [allStudents],
   );
 
-  const filteredStudents = useMemo(
-    () =>
-      allStudents.filter(
-        (s) =>
-          (!gradeFilter || s.gradeLevel === gradeFilter) &&
-          (!roomFilter || s.room === roomFilter),
-      ),
-    [allStudents, gradeFilter, roomFilter],
+  const otherTerms = useMemo(
+    () => terms.filter((t) => t.id !== selectedTermId),
+    [terms, selectedTermId],
   );
+  const effectiveCopySourceTermId = otherTerms.some(
+    (t) => t.id === copySourceTermId,
+  )
+    ? copySourceTermId
+    : (otherTerms[0]?.id ?? '');
+
+  const filteredStudents = useMemo(() => {
+    const query = studentSearch.trim().toLowerCase();
+    return allStudents.filter(
+      (s) =>
+        (!gradeFilter || s.gradeLevel === gradeFilter) &&
+        (!roomFilter || s.room === roomFilter) &&
+        (!query ||
+          s.studentCode.toLowerCase().includes(query) ||
+          s.fullName.toLowerCase().includes(query)),
+    );
+  }, [allStudents, gradeFilter, roomFilter, studentSearch]);
+
+  const handleCopyFromTerm = async () => {
+    if (!selectedTermId || !effectiveCopySourceTermId) {
+      return;
+    }
+    const sourceTerm = terms.find((t) => t.id === effectiveCopySourceTermId);
+    const targetTerm = terms.find((t) => t.id === selectedTermId);
+    const confirmed = await confirmDialog(
+      `คัดลอกนักเรียนจากภาคเรียน ${sourceTerm?.displayLabel ?? ''}?`,
+      `ระบบจะคัดลอกนักเรียนสถานะกำลังเรียนทั้งหมดไปยังภาคเรียน ${targetTerm?.displayLabel ?? ''} โดยข้ามรหัสนักเรียนที่มีอยู่แล้ว`,
+      'ยืนยันคัดลอกนักเรียน',
+    );
+    if (!confirmed) {
+      return;
+    }
+    setErrorMessage(null);
+    setStatusMessage(null);
+    const res = await runWithPopup({
+      loadingTitle: 'กำลังคัดลอกทะเบียนนักเรียน...',
+      errorFallback: 'คัดลอกทะเบียนนักเรียนไม่สำเร็จ',
+      onError: setErrorMessage,
+      task: () =>
+        api.copyStudentsFromTerm({
+          token,
+          sourceTermId: effectiveCopySourceTermId,
+          targetTermId: selectedTermId,
+        }),
+    });
+    if (res) {
+      const msg =
+        res.skippedCount > 0
+          ? `คัดลอกนักเรียนสำเร็จ ${res.copiedCount} คน (ข้ามรหัสซ้ำ ${res.skippedCount} คน)`
+          : `คัดลอกนักเรียนสำเร็จ ${res.copiedCount} คน`;
+      setStatusMessage(msg);
+      showSuccessToast(msg);
+      await loadStudents();
+    }
+  };
 
   const handleAddStudent = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -316,6 +372,41 @@ export function StudentRosterView({
         </form>
       </section>
 
+      {otherTerms.length > 0 && (
+        <section className="card">
+          <div className="row-between">
+            <div>
+              <h3 style={{ margin: 0 }}>คัดลอกนักเรียนจากภาคเรียนอื่น</h3>
+              <p className="subtitle" style={{ margin: '0.2rem 0 0 0' }}>
+                ดึงรายชื่อนักเรียนที่กำลังเรียน (ไม่รวมนักเรียนย้ายออก) จากภาคเรียนก่อนหน้ามาใส่ภาคเรียนนี้ในคลิกเดียว
+              </p>
+            </div>
+            <div className="row-actions" style={{ alignItems: 'flex-end' }}>
+              <label className="field">
+                <span>ภาคเรียนต้นทาง</span>
+                <select
+                  value={effectiveCopySourceTermId}
+                  onChange={(e) => setCopySourceTermId(e.target.value)}
+                >
+                  {otherTerms.map((term) => (
+                    <option key={term.id} value={term.id}>
+                      {term.displayLabel}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => void handleCopyFromTerm()}
+              >
+                คัดลอกนักเรียนที่กำลังเรียน
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
       <BulkImportCard<ParsedStudentPreviewRow>
         title="นำเข้านักเรียนแบบไฟล์ (.xlsx / .csv)"
         supportedColumns={[
@@ -370,8 +461,23 @@ export function StudentRosterView({
 
       <section className="card">
         <div className="row-between">
-          <h3>ทะเบียนนักเรียน ({filteredStudents.length})</h3>
+          <h3>
+            ทะเบียนนักเรียน ({filteredStudents.length}
+            {studentSearch.trim() || gradeFilter || roomFilter
+              ? ` / ${allStudents.length}`
+              : ''}
+            )
+          </h3>
           <div className="row-actions">
+            <label className="field" style={{ minWidth: '200px' }}>
+              <span>ค้นหานักเรียน</span>
+              <input
+                type="search"
+                placeholder="พิมพ์รหัส หรือ ชื่อ-นามสกุล..."
+                value={studentSearch}
+                onChange={(e) => setStudentSearch(e.target.value)}
+              />
+            </label>
             <label className="field">
               <span>กรองระดับชั้น</span>
               <select

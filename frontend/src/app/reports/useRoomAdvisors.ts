@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
-import type { TeacherSignatureEntry } from '@shared/index.js';
+import type {
+  RoomAdvisorsRecord,
+  TeacherSignatureEntry,
+} from '@shared/index.js';
 
 export const BLANK_SIGNATURE_LINE =
   '......................................................';
@@ -74,6 +77,27 @@ export function saveStoredAdvisors(
   }
 }
 
+function hasAnyServerAdvisor(
+  record: RoomAdvisorsRecord | null | undefined,
+): record is RoomAdvisorsRecord {
+  return Boolean(
+    record &&
+      (record.advisor1TeacherId ||
+        record.advisor1Name ||
+        record.advisor2TeacherId ||
+        record.advisor2Name),
+  );
+}
+
+function fromServerRecord(record: RoomAdvisorsRecord): StoredAdvisors {
+  return {
+    advisor1TeacherId: record.advisor1TeacherId,
+    advisor1: record.advisor1Name,
+    advisor2TeacherId: record.advisor2TeacherId,
+    advisor2: record.advisor2Name,
+  };
+}
+
 export interface ResolvedAdvisorSlot {
   teacherId: string;
   manualName: string;
@@ -109,14 +133,30 @@ export function useRoomAdvisors(
   roomKey: string,
   activeTeachers: readonly TeacherSignatureEntry[],
   showElectronicSignatures: boolean,
+  serverAdvisors?: RoomAdvisorsRecord | null,
 ) {
   const [advisors, setAdvisors] = useState<StoredAdvisors>(() =>
-    loadStoredAdvisors(termId, roomKey),
+    hasAnyServerAdvisor(serverAdvisors)
+      ? fromServerRecord(serverAdvisors)
+      : loadStoredAdvisors(termId, roomKey),
   );
 
   useEffect(() => {
+    if (hasAnyServerAdvisor(serverAdvisors)) {
+      const synced = fromServerRecord(serverAdvisors);
+      setAdvisors(synced);
+      saveStoredAdvisors(termId, roomKey, synced);
+      return;
+    }
     setAdvisors(loadStoredAdvisors(termId, roomKey));
-  }, [termId, roomKey]);
+  }, [
+    termId,
+    roomKey,
+    serverAdvisors?.advisor1TeacherId,
+    serverAdvisors?.advisor1Name,
+    serverAdvisors?.advisor2TeacherId,
+    serverAdvisors?.advisor2Name,
+  ]);
 
   const updateAdvisors = (patch: Partial<StoredAdvisors>) => {
     setAdvisors((prev) => {

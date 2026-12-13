@@ -10,6 +10,7 @@ import {
   type OverrideUnlocksByPeriod,
   type PeriodCompletionCount,
   type PeriodControl,
+  type RoomAdvisorsRecord,
   type RoomOption,
   type RoomScoreReportAssignment,
   type RoomScoreReportData,
@@ -248,6 +249,7 @@ export interface TermSnapshot {
     gradeLevel: string,
     room: string,
     viewerRole: AccountRole,
+    advisors?: RoomAdvisorsRecord,
   ): RoomScoreReportData;
 }
 
@@ -547,6 +549,12 @@ export function loadTermSnapshot(
     gradeLevel: string,
     room: string,
     viewerRole: AccountRole,
+    advisors: RoomAdvisorsRecord = {
+      advisor1TeacherId: '',
+      advisor1Name: '',
+      advisor2TeacherId: '',
+      advisor2Name: '',
+    },
   ): RoomScoreReportData => {
     const visiblePeriodKeys = getVisibleGlobalPeriodKeys();
     const activeStudents = getActiveStudents(gradeLevel, room);
@@ -604,6 +612,7 @@ export function loadTermSnapshot(
       visiblePeriodKeys,
       students,
       assignments,
+      advisors,
     };
   };
 

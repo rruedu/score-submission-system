@@ -115,7 +115,13 @@ export function ScoreEntryGridView({
     });
   };
 
-  const { dirtyUpdates, cellErrors, rowTotals, openPeriodsAllFilled } = useMemo(
+  const {
+    dirtyUpdates,
+    cellErrors,
+    rowTotals,
+    openPeriodsAllFilled,
+    openPeriodFilledCounts,
+  } = useMemo(
     () => deriveScoreGridState(detail, draftCells),
     [detail, draftCells],
   );
@@ -437,6 +443,10 @@ export function ScoreEntryGridView({
                   const allFilled = Boolean(
                     openPeriodsAllFilled[period.periodKey],
                   );
+                  const counts = openPeriodFilledCounts[period.periodKey];
+                  const countLabel = counts
+                    ? ` (${counts.filledCount}/${counts.totalCount} คน)`
+                    : '';
                   return (
                     <button
                       key={period.periodKey}
@@ -446,14 +456,15 @@ export function ScoreEntryGridView({
                       onClick={() => void handleSubmitPeriod(period.periodKey)}
                     >
                       ยืนยันส่งคะแนน {GRADING_PERIOD_LABELS[period.periodKey]}
+                      {countLabel}
                     </button>
                   );
                 })}
               </div>
             )}
 
-            <div className="table-scroll">
-              <table className="data-table">
+            <div className="table-scroll score-grid-scroll">
+              <table className="data-table score-grid-table">
                 <thead>
                   <tr>
                     <th>เลขที่</th>
@@ -523,6 +534,34 @@ export function ScoreEntryGridView({
                 </tbody>
               </table>
             </div>
+
+            {isDirty && (
+              <div
+                className="sticky-save-bar"
+                data-testid="sticky-save-bar"
+                role="region"
+                aria-label="แถบบันทึกคะแนนด่วน"
+              >
+                <div className="row-actions" style={{ alignItems: 'center' }}>
+                  <span className="badge badge-warn">
+                    แก้ไขที่ยังไม่บันทึก {dirtyUpdates.length} ช่อง
+                  </span>
+                  {hasCellErrors && (
+                    <span className="subtitle" style={{ color: '#9f1239' }}>
+                      พบค่าไม่ถูกต้อง {Object.keys(cellErrors).length} ช่อง
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  disabled={!isDirty || hasCellErrors || saving}
+                  onClick={() => void handleBatchSave()}
+                >
+                  {saving ? 'กำลังบันทึก...' : 'บันทึกคะแนนทั้งหมด'}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </section>

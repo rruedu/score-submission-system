@@ -2,15 +2,18 @@ import type {
   AcademicTerm,
   AccountStatus,
   AdminDashboardData,
+  AuditLogEntry,
   AuthenticatedAccount,
   BulkImportResult,
   BulkStudentRowInput,
   BulkTeacherRowInput,
   ConsolidatedExportData,
+  CopyStudentsResult,
   GradingPeriodKey,
   GradingPeriodStatus,
   LoginResult,
   MaxScoresByPeriod,
+  RoomAdvisorsRecord,
   RoomOption,
   RoomScoreReportData,
   SchoolProfile,
@@ -104,6 +107,12 @@ export interface BulkImportStudentsInput {
   rows: readonly BulkStudentRowInput[];
 }
 
+export interface CopyStudentsFromTermInput {
+  token: string;
+  sourceTermId: string;
+  targetTermId: string;
+}
+
 export interface RoomTarget {
   gradeLevel: string;
   room: string;
@@ -134,6 +143,11 @@ export interface UpdateTeachingAssignmentInput {
   subjectCode: string;
   subjectName: string;
   maxScores: MaxScoresByPeriod;
+}
+
+export interface DeleteTeachingAssignmentInput {
+  token: string;
+  assignmentId: string;
 }
 
 export interface ScoreCellUpdate {
@@ -173,6 +187,22 @@ export interface GetRoomScoreReportInput {
   termId: string;
   gradeLevel: string;
   room: string;
+}
+
+export interface UpdateRoomAdvisorsInput {
+  token: string;
+  termId: string;
+  gradeLevel: string;
+  room: string;
+  advisor1TeacherId: string;
+  advisor1Name: string;
+  advisor2TeacherId: string;
+  advisor2Name: string;
+}
+
+export interface ListAuditLogsInput {
+  token: string;
+  limit?: number;
 }
 
 export interface UpdateSchoolProfileInput {
@@ -220,6 +250,9 @@ export interface ApiClient {
   listAvailableRooms(token: string, termId: string): Promise<RoomOption[]>;
   upsertStudent(input: UpsertStudentInput): Promise<StudentRecord>;
   bulkImportStudents(input: BulkImportStudentsInput): Promise<BulkImportResult>;
+  copyStudentsFromTerm(
+    input: CopyStudentsFromTermInput,
+  ): Promise<CopyStudentsResult>;
 
   listTeachingAssignments(
     token: string,
@@ -234,6 +267,7 @@ export interface ApiClient {
   updateTeachingAssignment(
     input: UpdateTeachingAssignmentInput,
   ): Promise<TeachingAssignmentSummary>;
+  deleteTeachingAssignment(input: DeleteTeachingAssignmentInput): Promise<void>;
   getTeachingAssignmentDetail(
     token: string,
     assignmentId: string,
@@ -254,6 +288,10 @@ export interface ApiClient {
   getRoomScoreReport(
     input: GetRoomScoreReportInput,
   ): Promise<RoomScoreReportData>;
+  updateRoomAdvisors(
+    input: UpdateRoomAdvisorsInput,
+  ): Promise<RoomAdvisorsRecord>;
+  listAuditLogs(input: ListAuditLogsInput): Promise<AuditLogEntry[]>;
 
   getSchoolProfile(): Promise<SchoolProfile>;
   updateSchoolProfile(input: UpdateSchoolProfileInput): Promise<SchoolProfile>;

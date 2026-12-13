@@ -109,7 +109,7 @@ describe('Spreadsheet-Style Score Entry Grid UI', () => {
     expect(input2).toHaveValue('');
 
     const submitBtn = screen.getByRole('button', {
-      name: 'ยืนยันส่งคะแนน ก่อนกลางภาค',
+      name: /ยืนยันส่งคะแนน ก่อนกลางภาค/,
     });
     expect(submitBtn).toBeDisabled();
 
@@ -118,7 +118,7 @@ describe('Spreadsheet-Style Score Entry Grid UI', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('บันทึกคะแนนเรียบร้อยแล้ว');
 
     await user.click(
-      screen.getByRole('button', { name: 'ยืนยันส่งคะแนน ก่อนกลางภาค' }),
+      screen.getByRole('button', { name: /ยืนยันส่งคะแนน ก่อนกลางภาค/ }),
     );
     await user.click(await screen.findByRole('button', { name: 'ยืนยันส่งคะแนน' }));
     expect(await screen.findByText(/ส่งแล้ว/)).toBeInTheDocument();

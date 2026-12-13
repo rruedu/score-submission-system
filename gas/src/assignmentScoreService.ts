@@ -5,6 +5,7 @@ import {
   type AccountRole,
   type CreateTeachingAssignmentInput,
   type CreateTeachingAssignmentsInput,
+  type DeleteTeachingAssignmentInput,
   type GradingPeriodKey,
   type MaxScoresByPeriod,
   type SaveScoreBatchInput,
@@ -375,6 +376,76 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
         );
 
         return snapshot.toAssignmentSummary(updatedRow);
+      });
+    },
+
+    deleteTeachingAssignment(input: DeleteTeachingAssignmentInput): void {
+      ctx.store.withLock(() => {
+        const { accountRow, assignmentRow } = requireOwningTeacherAssignment(
+          input.token,
+          input.assignmentId,
+          'ไม่มีสิทธิ์ลบรายวิชาที่สอนนี้',
+        );
+
+        const snapshot = loadTermSnapshot(
+          ctx.store,
+          assignmentRow.term_id ?? '',
+          {
+            includeControls: false,
+            includeScores: true,
+            assignmentIdFilter: input.assignmentId,
+          },
+        );
+        if (!snapshot.isActive) {
+          throw new ApiError(
+            'VALIDATION_ERROR',
+            'ไม่สามารถลบรายวิชาในภาคเรียนเก่าได้',
+          );
+        }
+
+        const statuses = parseSubmissionStatuses(assignmentRow);
+        if (GRADING_PERIOD_ORDER.some((pk) => statuses[pk] === 'submitted')) {
+          throw new ApiError(
+            'VALIDATION_ERROR',
+            'ไม่สามารถลบรายวิชาที่ยืนยันส่งคะแนนไปแล้วได้',
+          );
+        }
+
+        const scoreRows = [
+          ...snapshot.getAssignmentScoresByStudentId(input.assignmentId).values(),
+        ];
+        const hasAnyNumericScore = scoreRows.some((row) =>
+          GRADING_PERIOD_ORDER.some((pk) => parseScoreCell(row[pk]) !== null),
+        );
+        if (hasAnyNumericScore) {
+          throw new ApiError(
+            'VALIDATION_ERROR',
+            'ไม่สามารถลบรายวิชาที่มีการบันทึกคะแนนแล้วได้',
+          );
+        }
+
+        ctx.store.deleteRows(
+          'Scores',
+          (row) => row.assignment_id === input.assignmentId,
+        );
+        ctx.store.deleteRows(
+          'TeachingAssignments',
+          (row) => row.assignment_id === input.assignmentId,
+        );
+
+        appendAuditLog(
+          ctx,
+          accountRow.user_id ?? '',
+          'DELETE_TEACHING_ASSIGNMENT',
+          input.assignmentId,
+          {
+            subjectCode: assignmentRow.subject_code,
+            subjectName: assignmentRow.subject_name,
+            gradeLevel: assignmentRow.grade_level,
+            room: assignmentRow.room,
+          },
+          ctx.clock.now().toISOString(),
+        );
       });
     },
 

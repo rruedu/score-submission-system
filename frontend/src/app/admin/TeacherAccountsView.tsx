@@ -57,6 +57,19 @@ export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
   const [draftSignatureDataUrl, setDraftSignatureDataUrl] = useState<
     string | null
   >(null);
+  const [teacherSearch, setTeacherSearch] = useState('');
+
+  const filteredTeachers = useMemo(() => {
+    const query = teacherSearch.trim().toLowerCase();
+    if (!query) {
+      return teachers;
+    }
+    return teachers.filter(
+      (t) =>
+        t.username.toLowerCase().includes(query) ||
+        t.fullName.toLowerCase().includes(query),
+    );
+  }, [teachers, teacherSearch]);
 
   const loadTeachers = async (options?: { manual?: boolean }) => {
     setErrorMessage(null);
@@ -295,11 +308,29 @@ export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
       />
 
       <section className="card">
-        <h3>รายชื่อบัญชีครูทั้งหมด ({teachers.length})</h3>
+        <div className="row-between" style={{ marginBottom: '0.75rem' }}>
+          <h3 style={{ margin: 0 }}>
+            รายชื่อบัญชีครูทั้งหมด ({filteredTeachers.length}
+            {teacherSearch.trim() ? ` / ${teachers.length}` : ''})
+          </h3>
+          <label className="field" style={{ minWidth: '220px' }}>
+            <span>ค้นหาครู</span>
+            <input
+              type="search"
+              placeholder="พิมพ์ชื่อผู้ใช้ หรือ ชื่อ-นามสกุล..."
+              value={teacherSearch}
+              onChange={(e) => setTeacherSearch(e.target.value)}
+            />
+          </label>
+        </div>
         {loading ? (
           <p>กำลังโหลดข้อมูล...</p>
-        ) : teachers.length === 0 ? (
-          <p className="subtitle">ยังไม่มีบัญชีครูในระบบ</p>
+        ) : filteredTeachers.length === 0 ? (
+          <p className="subtitle">
+            {teachers.length === 0
+              ? 'ยังไม่มีบัญชีครูในระบบ'
+              : 'ไม่พบบัญชีครูที่ตรงกับคำค้นหา'}
+          </p>
         ) : (
           <table className="data-table">
             <thead>
@@ -312,7 +343,7 @@ export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
               </tr>
             </thead>
             <tbody>
-              {teachers.map((teacher) => {
+              {filteredTeachers.map((teacher) => {
                 const teacherSig = signaturesByTeacherId[teacher.id] ?? null;
                 return (
                 <tr key={teacher.id}>

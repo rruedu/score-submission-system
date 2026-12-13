@@ -2,8 +2,10 @@ import {
   ApiError,
   GRADING_PERIOD_ORDER,
   type AdminDashboardData,
+  type AuditLogEntry,
   type ConsolidatedExportData,
   type GetConsolidatedExportInput,
+  type ListAuditLogsInput,
   type SetPeriodOverrideUnlockInput,
   type TeachingAssignmentDetail,
   type TeachingAssignmentSummary,
@@ -125,6 +127,35 @@ export function createAdminDashboardService(ctx: ServiceContext) {
         room,
         assignments,
       };
+    },
+
+    listAuditLogs(input: ListAuditLogsInput): AuditLogEntry[] {
+      requireAdminRow(ctx, input.token);
+      const limit = Math.max(
+        1,
+        Math.min(500, Math.floor(input.limit ?? 200)),
+      );
+      const userNameById = new Map<string, string>();
+      for (const user of ctx.store.getRows('Users')) {
+        userNameById.set(user.user_id ?? '', user.full_name ?? '');
+      }
+
+      return ctx.store
+        .getRows('AuditLogs')
+        .map((row): AuditLogEntry => {
+          const actorUserId = row.actor_user_id ?? '';
+          return {
+            id: row.log_id ?? '',
+            actorUserId,
+            actorName: userNameById.get(actorUserId) ?? actorUserId,
+            actionType: row.action_type ?? '',
+            targetEntityId: row.target_entity_id ?? '',
+            summaryJson: row.summary_json ?? '{}',
+            createdAt: row.created_at ?? '',
+          };
+        })
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, limit);
     },
   };
 }

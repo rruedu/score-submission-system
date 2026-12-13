@@ -31,6 +31,7 @@ describe('workbook setup and authentication', () => {
       'AuditLogs',
       'Settings',
       'TeacherSignatures',
+      'RoomAdvisors',
     ]);
 
     const secondSetup = backend.setupWorkbook({

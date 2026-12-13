@@ -11,11 +11,17 @@ export interface ParsedScoreInput {
   error: string | null;
 }
 
+export interface PeriodFilledCount {
+  filledCount: number;
+  totalCount: number;
+}
+
 export interface DerivedScoreGridState {
   dirtyUpdates: ScoreCellUpdate[];
   cellErrors: Record<string, string>;
   rowTotals: Record<string, number | null>;
   openPeriodsAllFilled: Partial<Record<GradingPeriodKey, boolean>>;
+  openPeriodFilledCounts: Partial<Record<GradingPeriodKey, PeriodFilledCount>>;
 }
 
 export function cellKey(studentId: string, periodKey: GradingPeriodKey): string {
@@ -70,17 +76,31 @@ export function deriveScoreGridState(
   const cellErrors: Record<string, string> = {};
   const rowTotals: Record<string, number | null> = {};
   const openPeriodsAllFilled: Partial<Record<GradingPeriodKey, boolean>> = {};
+  const openPeriodFilledCounts: Partial<
+    Record<GradingPeriodKey, PeriodFilledCount>
+  > = {};
 
   if (!detail) {
-    return { dirtyUpdates, cellErrors, rowTotals, openPeriodsAllFilled };
+    return {
+      dirtyUpdates,
+      cellErrors,
+      rowTotals,
+      openPeriodsAllFilled,
+      openPeriodFilledCounts,
+    };
   }
 
   const visiblePeriods = detail.assignment.visiblePeriods;
   const visibleKeys = visiblePeriods.map((p) => p.periodKey);
-  const hasStudents = detail.students.length > 0;
+  const totalStudents = detail.students.length;
+  const hasStudents = totalStudents > 0;
   for (const period of visiblePeriods) {
     if (period.status === 'open') {
       openPeriodsAllFilled[period.periodKey] = hasStudents;
+      openPeriodFilledCounts[period.periodKey] = {
+        filledCount: 0,
+        totalCount: totalStudents,
+      };
     }
   }
 
@@ -99,6 +119,11 @@ export function deriveScoreGridState(
 
       if (draftRaw.trim() === '') {
         openPeriodsAllFilled[period.periodKey] = false;
+      } else {
+        const counter = openPeriodFilledCounts[period.periodKey];
+        if (counter) {
+          counter.filledCount += 1;
+        }
       }
 
       if (!parsed.valid && parsed.error) {
@@ -121,7 +146,13 @@ export function deriveScoreGridState(
     ).total;
   }
 
-  return { dirtyUpdates, cellErrors, rowTotals, openPeriodsAllFilled };
+  return {
+    dirtyUpdates,
+    cellErrors,
+    rowTotals,
+    openPeriodsAllFilled,
+    openPeriodFilledCounts,
+  };
 }
 
 export function applyScoreGridPaste(

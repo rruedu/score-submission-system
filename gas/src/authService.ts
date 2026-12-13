@@ -89,8 +89,14 @@ export function createAuthService(ctx: ServiceContext) {
         }
 
         const now = ctx.clock.now();
+        const nowMs = now.getTime();
+        ctx.store.deleteRows('Sessions', (row) => {
+          const expiresMs = Date.parse(row.expires_at ?? '');
+          return !Number.isFinite(expiresMs) || expiresMs <= nowMs;
+        });
+
         const expiresAt = new Date(
-          now.getTime() + AUTH_LIMITS.SESSION_DURATION_MS,
+          nowMs + AUTH_LIMITS.SESSION_DURATION_MS,
         ).toISOString();
         const rawToken = ctx.crypto.randomHex(32);
 

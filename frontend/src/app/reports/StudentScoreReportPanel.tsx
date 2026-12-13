@@ -6,6 +6,7 @@ import {
   type RoomOption,
   type SchoolProfile,
 } from '@shared/index.js';
+import { runWithPopup } from '../../utils/popup.js';
 import {
   formatRoomKey,
   formatThaiPrintDate,
@@ -131,7 +132,14 @@ export function StudentScoreReportPanel({
   const report = reportQuery.data ?? null;
   const loading = roomsQuery.loading || reportQuery.loading;
   const refreshing = roomsQuery.refreshing || reportQuery.refreshing;
-  const errorMessage = reportQuery.error ?? roomsQuery.error ?? termsError;
+  const [advisorActionError, setAdvisorActionError] = useState<string | null>(
+    null,
+  );
+  const [advisorStatusMessage, setAdvisorStatusMessage] = useState<
+    string | null
+  >(null);
+  const errorMessage =
+    advisorActionError ?? reportQuery.error ?? roomsQuery.error ?? termsError;
 
   const activeTeacherOptions = useMemo(
     () =>
@@ -139,12 +147,42 @@ export function StudentScoreReportPanel({
     [signatureDir],
   );
 
-  const { advisor1, advisor2, updateAdvisors } = useRoomAdvisors(
+  const { advisors, advisor1, advisor2, updateAdvisors } = useRoomAdvisors(
     selectedTermId,
     selectedRoomKey,
     activeTeacherOptions,
     showElectronicSignatures,
+    report?.advisors ?? null,
   );
+
+  const handleSaveRoomAdvisors = async () => {
+    if (!selectedTermId || !parsedRoom) {
+      return;
+    }
+    setAdvisorActionError(null);
+    setAdvisorStatusMessage(null);
+    const saved = await runWithPopup({
+      loadingTitle: 'กำลังบันทึกครูที่ปรึกษาประจำห้อง...',
+      successTitle: 'บันทึกครูที่ปรึกษาประจำห้องเรียบร้อยแล้ว',
+      errorFallback: 'บันทึกครูที่ปรึกษาประจำห้องไม่สำเร็จ',
+      onError: setAdvisorActionError,
+      onSuccess: setAdvisorStatusMessage,
+      task: () =>
+        api.updateRoomAdvisors({
+          token,
+          termId: selectedTermId,
+          gradeLevel: parsedRoom.gradeLevel,
+          room: parsedRoom.room,
+          advisor1TeacherId: advisors.advisor1TeacherId,
+          advisor1Name: advisors.advisor1,
+          advisor2TeacherId: advisors.advisor2TeacherId,
+          advisor2Name: advisors.advisor2,
+        }),
+    });
+    if (saved) {
+      reportQuery.setData((prev) => (prev ? { ...prev, advisors: saved } : prev));
+    }
+  };
 
   const handleManualRefresh = async () => {
     await Promise.all([reloadTerms(), signaturesQuery.reload()]);
@@ -256,6 +294,11 @@ export function StudentScoreReportPanel({
             {errorMessage}
           </div>
         )}
+        {advisorStatusMessage && (
+          <div className="alert alert-success" role="status">
+            {advisorStatusMessage}
+          </div>
+        )}
 
         <div className="grid-form" style={{ marginTop: '0.75rem' }}>
           <label className="field">
@@ -349,24 +392,35 @@ export function StudentScoreReportPanel({
         </div>
 
         <div
-          className="row-actions"
+          className="row-between"
           style={{ flexWrap: 'wrap', marginTop: '0.75rem', alignItems: 'center' }}
         >
-          <label className="checkbox-field">
-            <input
-              type="checkbox"
-              checked={showElectronicSignatures}
-              onChange={(e) => setShowElectronicSignatures(e.target.checked)}
-            />
-            <span>แสดงลายเซ็นอิเล็กทรอนิกส์ (ครูที่ปรึกษาและผู้อำนวยการโรงเรียน)</span>
-          </label>
-          {showElectronicSignatures &&
-            signatureDir &&
-            !signatureDir.directorSignatureDataUrl && (
-              <span className="subtitle" style={{ fontSize: '0.85rem' }}>
-                (ยังไม่ได้ตั้งค่าลายเซ็นผู้อำนวยการในหน้าตั้งค่าโรงเรียน)
-              </span>
-            )}
+          <div className="row-actions" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
+            <label className="checkbox-field">
+              <input
+                type="checkbox"
+                checked={showElectronicSignatures}
+                onChange={(e) => setShowElectronicSignatures(e.target.checked)}
+              />
+              <span>แสดงลายเซ็นอิเล็กทรอนิกส์ (ครูที่ปรึกษาและผู้อำนวยการโรงเรียน)</span>
+            </label>
+            {showElectronicSignatures &&
+              signatureDir &&
+              !signatureDir.directorSignatureDataUrl && (
+                <span className="subtitle" style={{ fontSize: '0.85rem' }}>
+                  (ยังไม่ได้ตั้งค่าลายเซ็นผู้อำนวยการในหน้าตั้งค่าโรงเรียน)
+                </span>
+              )}
+          </div>
+          {parsedRoom && selectedTermId && (
+            <button
+              type="button"
+              className="btn-secondary btn-compact"
+              onClick={() => void handleSaveRoomAdvisors()}
+            >
+              บันทึกครูที่ปรึกษาห้องนี้
+            </button>
+          )}
         </div>
 
         {report && visiblePeriodKeys.length > 0 && (

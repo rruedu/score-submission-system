@@ -51,11 +51,16 @@ const ACTION_HANDLERS: ActionHandlerMap = {
   listAvailableRooms: (b, p) => b.listAvailableRooms(p.token, p.termId),
   upsertStudent: (b, p) => b.upsertStudent(p),
   bulkImportStudents: (b, p) => b.bulkImportStudents(p),
+  copyStudentsFromTerm: (b, p) => b.copyStudentsFromTerm(p),
 
   listTeachingAssignments: (b, p) => b.listTeachingAssignments(p.token, p.termId),
   createTeachingAssignment: (b, p) => b.createTeachingAssignment(p),
   createTeachingAssignments: (b, p) => b.createTeachingAssignments(p),
   updateTeachingAssignment: (b, p) => b.updateTeachingAssignment(p),
+  deleteTeachingAssignment: (b, p) => {
+    b.deleteTeachingAssignment(p);
+    return null;
+  },
   getTeachingAssignmentDetail: (b, p) =>
     b.getTeachingAssignmentDetail(p.token, p.assignmentId),
   saveScoreBatch: (b, p) => b.saveScoreBatch(p),
@@ -65,6 +70,8 @@ const ACTION_HANDLERS: ActionHandlerMap = {
   setPeriodOverrideUnlock: (b, p) => b.setPeriodOverrideUnlock(p),
   getConsolidatedExportData: (b, p) => b.getConsolidatedExportData(p),
   getRoomScoreReport: (b, p) => b.getRoomScoreReport(p),
+  updateRoomAdvisors: (b, p) => b.updateRoomAdvisors(p),
+  listAuditLogs: (b, p) => b.listAuditLogs(p),
 
   getSchoolProfile: (b) => b.getSchoolProfile(),
   updateSchoolProfile: (b, p) => b.updateSchoolProfile(p),

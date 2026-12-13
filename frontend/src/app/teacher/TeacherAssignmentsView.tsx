@@ -8,7 +8,7 @@ import {
   type TeachingAssignmentDetail,
   type TeachingAssignmentSummary,
 } from '@shared/index.js';
-import { runWithPopup } from '../../utils/popup.js';
+import { confirmDialog, runWithPopup } from '../../utils/popup.js';
 import { formatRoomKey, parseRoomKey } from '../../utils/scoreSummary.js';
 import { LoadingCard, RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
 import { useAcademicTerms } from '../useAcademicTerms.js';
@@ -306,6 +306,39 @@ export function TeacherAssignmentsView({
     });
     if (updated) {
       setEditingId(null);
+      await loadTermData();
+    }
+  };
+
+  const handleDelete = async (item: TeachingAssignmentSummary) => {
+    const confirmed = await confirmDialog(
+      `ลบรายวิชา ${item.subjectCode} (${item.gradeLevel}/${item.room})?`,
+      'สามารถลบได้เฉพาะรายวิชาที่ยังไม่มีคะแนนบันทึกอยู่และยังไม่ได้ยืนยันส่งคะแนน',
+      'ยืนยันลบรายวิชา',
+    );
+    if (!confirmed) {
+      return;
+    }
+    setErrorMessage(null);
+    setStatusMessage(null);
+    const ok = await runWithPopup({
+      loadingTitle: 'กำลังลบรายวิชาที่สอน...',
+      successTitle: 'ลบรายวิชาที่สอนเรียบร้อยแล้ว',
+      errorFallback: 'ลบรายวิชาที่สอนไม่สำเร็จ',
+      onError: setErrorMessage,
+      onSuccess: setStatusMessage,
+      task: async () => {
+        await api.deleteTeachingAssignment({
+          token,
+          assignmentId: item.id,
+        });
+        return true;
+      },
+    });
+    if (ok) {
+      if (selectedDetail?.assignment.id === item.id) {
+        setSelectedDetail(null);
+      }
       await loadTermData();
     }
   };
@@ -695,18 +728,27 @@ export function TeacherAssignmentsView({
                               ดูข้อมูลนักเรียน
                             </button>
                             {selectedTerm?.isActive && (
-                              <button
-                                type="button"
-                                className="btn-secondary"
-                                onClick={() => {
-                                  setEditingId(item.id);
-                                  setEditCode(item.subjectCode);
-                                  setEditName(item.subjectName);
-                                  setEditMaxScores({ ...item.maxScores });
-                                }}
-                              >
-                                ตั้งค่าวิชา
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn-secondary"
+                                  onClick={() => {
+                                    setEditingId(item.id);
+                                    setEditCode(item.subjectCode);
+                                    setEditName(item.subjectName);
+                                    setEditMaxScores({ ...item.maxScores });
+                                  }}
+                                >
+                                  ตั้งค่าวิชา
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-secondary btn-danger-outline"
+                                  onClick={() => void handleDelete(item)}
+                                >
+                                  ลบรายวิชา
+                                </button>
+                              </>
                             )}
                           </div>
                         </div>

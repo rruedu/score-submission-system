@@ -8,7 +8,8 @@ export type SheetName =
   | 'Sessions'
   | 'AuditLogs'
   | 'Settings'
-  | 'TeacherSignatures';
+  | 'TeacherSignatures'
+  | 'RoomAdvisors';
 
 export type SheetRow = Record<string, string>;
 
@@ -95,6 +96,17 @@ export const SHEET_HEADERS: Record<SheetName, readonly string[]> = {
   ],
   Settings: ['key', 'value', 'updated_at'],
   TeacherSignatures: ['user_id', 'signature_data_url', 'updated_at'],
+  RoomAdvisors: [
+    'term_id',
+    'grade_level',
+    'room',
+    'advisor1_teacher_id',
+    'advisor1_name',
+    'advisor2_teacher_id',
+    'advisor2_name',
+    'updated_at',
+    'updated_by',
+  ],
 };
 
 export interface UpsertRowsOptions {

@@ -162,6 +162,7 @@ describe('GAS read-path lock-free and single-pass performance guarantees', () =>
       room: '1',
     });
     backend.getSignatureDirectory(teacherAuth.token);
+    backend.listAuditLogs({ token: adminAuth.token, limit: 50 });
 
     expect(instrumented.getLockCalls()).toBe(lockCallsAfterWrites);
   });

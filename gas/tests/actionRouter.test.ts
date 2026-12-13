@@ -12,9 +12,9 @@ import { createInMemorySheetStore } from '../src/sheetStore.js';
 import { createNodeCryptoProvider, createTestClock } from './testPorts.js';
 
 describe('Shared Action Contract & GAS Router', () => {
-  it('lists all 34 canonical actions in ACTION_NAMES', () => {
-    expect(ACTION_NAMES).toHaveLength(34);
-    expect(new Set(ACTION_NAMES).size).toBe(34);
+  it('lists all 38 canonical actions in ACTION_NAMES', () => {
+    expect(ACTION_NAMES).toHaveLength(38);
+    expect(new Set(ACTION_NAMES).size).toBe(38);
   });
 
   it('rejects unknown enum values instead of silently coercing them', () => {

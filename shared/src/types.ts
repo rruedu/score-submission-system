@@ -39,6 +39,21 @@ export interface BulkImportResult {
   importedCount: number;
 }
 
+export interface CopyStudentsResult {
+  copiedCount: number;
+  skippedCount: number;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actorUserId: string;
+  actorName: string;
+  actionType: string;
+  targetEntityId: string;
+  summaryJson: string;
+  createdAt: string;
+}
+
 export type GradingPeriodKey =
   | 'pre_midterm'
   | 'midterm'
@@ -199,6 +214,13 @@ export interface RoomScoreReportAssignment {
   scoresByStudentId: Record<string, Partial<ScoreValuesByPeriod>>;
 }
 
+export interface RoomAdvisorsRecord {
+  advisor1TeacherId: string;
+  advisor1Name: string;
+  advisor2TeacherId: string;
+  advisor2Name: string;
+}
+
 export interface RoomScoreReportData {
   term: AcademicTerm;
   gradeLevel: string;
@@ -206,6 +228,7 @@ export interface RoomScoreReportData {
   visiblePeriodKeys: GradingPeriodKey[];
   students: RoomScoreReportStudent[];
   assignments: RoomScoreReportAssignment[];
+  advisors: RoomAdvisorsRecord;
 }
 
 export const SCHOOL_LOGO_MAX_DATA_URL_LENGTH = 45_000;

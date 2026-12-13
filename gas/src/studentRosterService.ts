@@ -2,6 +2,8 @@ import {
   ApiError,
   type BulkImportResult,
   type BulkImportStudentsInput,
+  type CopyStudentsFromTermInput,
+  type CopyStudentsResult,
   type ListStudentsInput,
   type RoomOption,
   type StudentRecord,
@@ -219,6 +221,75 @@ export function createStudentRosterService(ctx: ServiceContext) {
         );
 
         return { importedCount: rowsToInsert.length };
+      });
+    },
+
+    copyStudentsFromTerm(input: CopyStudentsFromTermInput): CopyStudentsResult {
+      return ctx.store.withLock(() => {
+        const adminRow = requireAdminRow(ctx, input.token);
+        if (input.sourceTermId === input.targetTermId) {
+          throw new ApiError(
+            'VALIDATION_ERROR',
+            'ภาคเรียนต้นทางและภาคเรียนปลายทางต้องเป็นคนละภาคเรียน',
+          );
+        }
+        getTermRowOrThrow(ctx.store, input.sourceTermId);
+        getTermRowOrThrow(ctx.store, input.targetTermId);
+
+        const allStudents = ctx.store.getRows('Students');
+        const targetCodes = new Set(
+          allStudents
+            .filter((row) => row.term_id === input.targetTermId)
+            .map((row) => row.student_code ?? ''),
+        );
+        const sourceActive = allStudents.filter(
+          (row) =>
+            row.term_id === input.sourceTermId && row.status !== 'withdrawn',
+        );
+
+        const nowIso = ctx.clock.now().toISOString();
+        const rowsToInsert: SheetRow[] = [];
+        let skippedCount = 0;
+
+        for (const student of sourceActive) {
+          const code = student.student_code ?? '';
+          if (!code || targetCodes.has(code)) {
+            skippedCount += 1;
+            continue;
+          }
+          targetCodes.add(code);
+          rowsToInsert.push({
+            student_id: ctx.crypto.randomId(),
+            term_id: input.targetTermId,
+            student_code: code,
+            full_name: student.full_name ?? '',
+            grade_level: student.grade_level ?? '',
+            room: student.room ?? '',
+            seat_number: student.seat_number ?? '0',
+            status: 'active',
+            created_at: nowIso,
+            updated_at: nowIso,
+          });
+        }
+
+        if (rowsToInsert.length > 0) {
+          ctx.store.appendRows('Students', rowsToInsert);
+        }
+
+        appendAuditLog(
+          ctx,
+          adminRow.user_id ?? '',
+          'COPY_STUDENTS_FROM_TERM',
+          input.targetTermId,
+          {
+            sourceTermId: input.sourceTermId,
+            copiedCount: rowsToInsert.length,
+            skippedCount,
+          },
+          nowIso,
+        );
+
+        return { copiedCount: rowsToInsert.length, skippedCount };
       });
     },
   };
