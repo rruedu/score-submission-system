@@ -17,6 +17,12 @@ import {
   requireAuthenticatedRow,
   type ServiceContext,
 } from './context.js';
+import {
+  assertLoginNotLocked,
+  clearLoginLockout,
+  recordFailedLoginAttempt,
+  studentLockoutKey,
+} from './loginLockout.js';
 import type { SheetRow } from './sheetStore.js';
 import {
   getCachedStudentAccountByCode,
@@ -32,12 +38,11 @@ import {
 } from './studentToken.js';
 import { sortStudents, toStudentRecord } from './termSnapshot.js';
 
-const LOCKOUT_CACHE_PREFIX = 'student_login_fail:';
-
-interface LockoutEntry {
-  count: number;
-  lockedUntilMs?: number;
-}
+const STUDENT_LOCKOUT_POLICY = {
+  maxFailedAttempts: STUDENT_AUTH_LIMITS.MAX_FAILED_ATTEMPTS,
+  lockoutDurationSeconds: STUDENT_AUTH_LIMITS.LOCKOUT_DURATION_SECONDS,
+  invalidCredentialsMessage: 'รหัสนักเรียนหรือรหัสผ่านไม่ถูกต้อง',
+} as const;
 
 function isInitialOrResetAccount(accountRow: SheetRow | undefined): boolean {
   if (!accountRow) {
@@ -175,69 +180,11 @@ function toAuthenticatedStudent(
   };
 }
 
-function lockoutCacheKey(studentCode: string): string {
-  return `${LOCKOUT_CACHE_PREFIX}${studentCode}`;
-}
-
-function readLockoutEntry(
-  ctx: ServiceContext,
-  studentCode: string,
-): LockoutEntry | null {
-  const raw = ctx.cache.get(lockoutCacheKey(studentCode));
-  if (!raw) {
-    return null;
-  }
-  try {
-    const parsed = JSON.parse(raw) as Partial<LockoutEntry>;
-    if (typeof parsed.count !== 'number' || !Number.isFinite(parsed.count)) {
-      return null;
-    }
-    return {
-      count: parsed.count,
-      lockedUntilMs:
-        typeof parsed.lockedUntilMs === 'number' &&
-        Number.isFinite(parsed.lockedUntilMs)
-          ? parsed.lockedUntilMs
-          : undefined,
-    };
-  } catch {
-    return null;
-  }
-}
-
 function clearStudentLoginLockout(
   ctx: ServiceContext,
   studentCode: string,
 ): void {
-  ctx.cache.remove(lockoutCacheKey(studentCode));
-}
-
-function recordFailedLoginAttempt(
-  ctx: ServiceContext,
-  studentCode: string,
-  previousCount: number,
-  nowMs: number,
-): never {
-  const nextCount = previousCount + 1;
-  if (nextCount >= STUDENT_AUTH_LIMITS.MAX_FAILED_ATTEMPTS) {
-    const lockedUntilMs =
-      nowMs + STUDENT_AUTH_LIMITS.LOCKOUT_DURATION_SECONDS * 1000;
-    ctx.cache.put(
-      lockoutCacheKey(studentCode),
-      JSON.stringify({ count: nextCount, lockedUntilMs }),
-      STUDENT_AUTH_LIMITS.LOCKOUT_DURATION_SECONDS,
-    );
-    throw new ApiError(
-      'RATE_LIMITED',
-      'กรอกรหัสผ่านผิดครบ 5 ครั้ง บัญชีถูกล็อกชั่วคราว 15 นาที กรุณารอสักครู่แล้วลองใหม่',
-    );
-  }
-  ctx.cache.put(
-    lockoutCacheKey(studentCode),
-    JSON.stringify({ count: nextCount }),
-    STUDENT_AUTH_LIMITS.LOCKOUT_DURATION_SECONDS,
-  );
-  throw new ApiError('INVALID_CREDENTIALS', 'รหัสนักเรียนหรือรหัสผ่านไม่ถูกต้อง');
+  clearLoginLockout(ctx, studentLockoutKey(studentCode));
 }
 
 function verifyStudentSession(
@@ -322,14 +269,8 @@ export function createStudentAuthService(ctx: ServiceContext) {
         );
       }
 
-      const nowMs = ctx.clock.now().getTime();
-      const lockout = readLockoutEntry(ctx, studentCode);
-      if (lockout?.lockedUntilMs && nowMs < lockout.lockedUntilMs) {
-        throw new ApiError(
-          'RATE_LIMITED',
-          'กรอกรหัสผ่านผิดเกินกำหนด บัญชีถูกล็อกชั่วคราว 15 นาที กรุณาลองใหม่ภายหลัง',
-        );
-      }
+      const lockoutKey = studentLockoutKey(studentCode);
+      const { previousCount, nowMs } = assertLoginNotLocked(ctx, lockoutKey);
 
       const { activeTerm, studentRow } = resolveActiveStudentInCurrentTerm(
         ctx,
@@ -345,9 +286,10 @@ export function createStudentAuthService(ctx: ServiceContext) {
       if (!passwordValid) {
         recordFailedLoginAttempt(
           ctx,
-          studentCode,
-          lockout?.lockedUntilMs ? 0 : (lockout?.count ?? 0),
+          lockoutKey,
+          previousCount,
           nowMs,
+          STUDENT_LOCKOUT_POLICY,
         );
       }
 

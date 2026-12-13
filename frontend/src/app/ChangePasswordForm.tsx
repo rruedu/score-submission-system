@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { isSessionInvalidError } from '../api/sessionGuard.js';
 import { showErrorModal, showSuccessToast } from '../utils/popup.js';
 import { getErrorMessage } from './errors.js';
 
@@ -42,7 +43,9 @@ export function ChangePasswordForm({
     } catch (error) {
       const msg = getErrorMessage(error, 'ไม่สามารถเปลี่ยนรหัสผ่านได้ กรุณาลองใหม่');
       setErrorMessage(msg);
-      await showErrorModal(msg);
+      if (!isSessionInvalidError(error)) {
+        await showErrorModal(msg);
+      }
     } finally {
       setSubmitting(false);
     }

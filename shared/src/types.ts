@@ -4,6 +4,8 @@ export type AccountStatus = 'active' | 'disabled';
 export const AUTH_LIMITS = {
   SESSION_DURATION_MS: 12 * 60 * 60 * 1000,
   MIN_PASSWORD_LENGTH: 6,
+  MAX_FAILED_ATTEMPTS: 5,
+  LOCKOUT_DURATION_SECONDS: 15 * 60,
 } as const;
 
 export const STUDENT_AUTH_LIMITS = {

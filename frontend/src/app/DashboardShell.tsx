@@ -47,6 +47,9 @@ interface DashboardShellProps {
   onSchoolProfileUpdated: (profile: SchoolProfile) => void;
   onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   onLogout: () => Promise<void>;
+  onUnsavedGridChangesChange?: (hasUnsaved: boolean) => void;
+  sessionExpiredMessage?: string | null;
+  onReturnToLogin?: () => void;
 }
 
 type AdminSection =
@@ -104,6 +107,9 @@ export function DashboardShell({
   onSchoolProfileUpdated,
   onChangePassword,
   onLogout,
+  onUnsavedGridChangesChange,
+  sessionExpiredMessage,
+  onReturnToLogin,
 }: DashboardShellProps) {
   const [activeSection, setActiveSection] = useState<DashboardSection>('home');
   const [reportTab, setReportTab] = useState<ScoreReportTab>('student');
@@ -119,6 +125,15 @@ export function DashboardShell({
     activeSection === 'password'
       ? 'เปลี่ยนรหัสผ่าน'
       : (navItems.find((item) => item.id === activeSection)?.label ?? 'ภาพรวมระบบ');
+
+  const isUnsavedOnScores = activeSection === 'scores' && hasUnsavedGridChanges;
+
+  useEffect(() => {
+    onUnsavedGridChangesChange?.(isUnsavedOnScores);
+    return () => {
+      onUnsavedGridChangesChange?.(false);
+    };
+  }, [isUnsavedOnScores, onUnsavedGridChangesChange]);
 
   useEffect(() => {
     if (!mobileNavOpen) {
@@ -407,7 +422,39 @@ export function DashboardShell({
           </div>
         </header>
 
-        <main className="content">{renderContent()}</main>
+        <main className="content">
+          {sessionExpiredMessage && (
+            <div
+              className="alert alert-error no-print"
+              role="alert"
+              style={{
+                marginBottom: '1rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.75rem',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div>
+                <strong>{sessionExpiredMessage}</strong>
+                <div>
+                  คุณยังมีคะแนนที่ยังไม่ได้บันทึก กรุณาจดหรือสำรองข้อมูลที่แก้ไขไว้ก่อนกดไปหน้าเข้าสู่ระบบ
+                </div>
+              </div>
+              {onReturnToLogin && (
+                <button
+                  type="button"
+                  className="btn-primary btn-compact"
+                  onClick={onReturnToLogin}
+                >
+                  ไปหน้าเข้าสู่ระบบ
+                </button>
+              )}
+            </div>
+          )}
+          {renderContent()}
+        </main>
       </div>
     </div>
   );

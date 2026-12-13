@@ -66,11 +66,30 @@ describe('Admin Teacher account management and bulk import', () => {
       status: 'active',
     });
 
+    const activeTeacherSession = backend.login({
+      username: 'teacher1',
+      password: 'Teacher123!',
+    });
+
+    // Trigger 5-attempt lockout before Admin resets teacher password
+    for (let i = 0; i < 4; i += 1) {
+      expect(() =>
+        backend.login({ username: 'teacher1', password: 'wrong' }),
+      ).toThrowError(expect.objectContaining({ code: 'INVALID_CREDENTIALS' }));
+    }
+    expect(() =>
+      backend.login({ username: 'teacher1', password: 'wrong' }),
+    ).toThrowError(expect.objectContaining({ code: 'RATE_LIMITED' }));
+
     backend.resetTeacherPassword({
       token: adminToken,
       teacherId: created.id,
       newPassword: 'ResetPassword99!',
     });
+
+    expect(() => backend.getSession(activeTeacherSession.token)).toThrowError(
+      expect.objectContaining({ code: 'UNAUTHORIZED' }),
+    );
 
     const relogin = backend.login({
       username: 'teacher1',

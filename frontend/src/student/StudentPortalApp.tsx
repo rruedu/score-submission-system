@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_DIRECTOR_TITLE,
   type ApiClient,
+  type ApiError,
   type AuthenticatedStudent,
   type SchoolProfile,
 } from '@shared/index.js';
@@ -9,8 +10,14 @@ import {
   subscribeApiRetry,
   type RetryNotice,
 } from '../api/httpApiClient.js';
+import {
+  isSessionInvalidError,
+  withSessionExpiryGuard,
+} from '../api/sessionGuard.js';
 import { ChangePasswordForm } from '../app/ChangePasswordForm.js';
+import { RetryBanner } from '../app/RetryBanner.js';
 import { BrandLogoBadge } from '../app/SchoolBrandHeader.js';
+import { SessionRestoreErrorView } from '../app/SessionRestoreErrorView.js';
 import {
   confirmDialog,
   showSuccessToast,
@@ -26,7 +33,7 @@ interface StudentPortalAppProps {
   api: ApiClient;
 }
 
-export function StudentPortalApp({ api }: StudentPortalAppProps) {
+export function StudentPortalApp({ api: rawApi }: StudentPortalAppProps) {
   const [session, setSession] = useState<{
     token: string;
     student: AuthenticatedStudent;
@@ -40,13 +47,41 @@ export function StudentPortalApp({ api }: StudentPortalAppProps) {
   const [restoring, setRestoring] = useState(() =>
     Boolean(window.localStorage.getItem(STUDENT_SESSION_TOKEN_KEY)),
   );
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [retryNotice, setRetryNotice] = useState<RetryNotice | null>(null);
+  const [loginNotice, setLoginNotice] = useState<string | null>(null);
+  const handleSessionExpiredRef = useRef<(error: ApiError) => void>(() => {});
+
+  const api = useMemo(
+    () =>
+      withSessionExpiryGuard(rawApi, (error) => {
+        handleSessionExpiredRef.current(error);
+      }),
+    [rawApi],
+  );
+
+  const clearLocalSession = useCallback((notice?: string | null) => {
+    window.localStorage.removeItem(STUDENT_SESSION_TOKEN_KEY);
+    setShowChangePassword(false);
+    setRestoreError(null);
+    setSession(null);
+    if (notice !== undefined) {
+      setLoginNotice(notice);
+    }
+  }, []);
+
+  handleSessionExpiredRef.current = (error: ApiError) => {
+    clearLocalSession(
+      error.message || 'เซสชันนักเรียนหมดอายุ กรุณาเข้าสู่ระบบใหม่',
+    );
+  };
 
   useEffect(() => {
     setRetryNotice(null);
-    return subscribeApiRetry(api, setRetryNotice);
-  }, [api]);
+    return subscribeApiRetry(rawApi, setRetryNotice);
+  }, [rawApi]);
 
   useEffect(() => {
     let cancelled = false;
@@ -68,22 +103,36 @@ export function StudentPortalApp({ api }: StudentPortalAppProps) {
   useEffect(() => {
     const storedToken = window.localStorage.getItem(STUDENT_SESSION_TOKEN_KEY);
     if (!storedToken) {
+      setRestoreError(null);
       setRestoring(false);
       return;
     }
 
     let cancelled = false;
+    setRestoring(true);
+    setRestoreError(null);
     api
       .studentGetSession(storedToken)
       .then((student) => {
         if (!cancelled) {
           setSession({ token: storedToken, student });
+          setRestoreError(null);
         }
       })
-      .catch(() => {
-        if (!cancelled) {
+      .catch((error: unknown) => {
+        if (cancelled) {
+          return;
+        }
+        if (isSessionInvalidError(error)) {
           window.localStorage.removeItem(STUDENT_SESSION_TOKEN_KEY);
           setSession(null);
+          setRestoreError(null);
+        } else {
+          setRestoreError(
+            error instanceof Error
+              ? error.message
+              : 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง',
+          );
         }
       })
       .finally(() => {
@@ -95,13 +144,15 @@ export function StudentPortalApp({ api }: StudentPortalAppProps) {
     return () => {
       cancelled = true;
     };
-  }, [api]);
+  }, [api, restoreAttempt]);
 
   const handleLogin = async (studentCode: string, password: string) => {
     const result = await withLoadingPopup('กำลังเข้าสู่ระบบ...', () =>
       api.studentLogin({ studentCode, password }),
     );
     setShowChangePassword(false);
+    setLoginNotice(null);
+    setRestoreError(null);
     if (result.student.scope === 'active') {
       window.localStorage.setItem(STUDENT_SESSION_TOKEN_KEY, result.token);
       showSuccessToast('เข้าสู่ระบบเรียบร้อยแล้ว');
@@ -141,12 +192,6 @@ export function StudentPortalApp({ api }: StudentPortalAppProps) {
     await applyPasswordChange(newPassword, currentPassword);
   };
 
-  const clearLocalSession = useCallback(() => {
-    window.localStorage.removeItem(STUDENT_SESSION_TOKEN_KEY);
-    setShowChangePassword(false);
-    setSession(null);
-  }, []);
-
   const handleLogout = async () => {
     const confirmed = await confirmDialog(
       'ต้องการออกจากระบบใช่หรือไม่?',
@@ -156,26 +201,14 @@ export function StudentPortalApp({ api }: StudentPortalAppProps) {
     if (!confirmed) {
       return;
     }
-    clearLocalSession();
+    clearLocalSession(null);
     showSuccessToast('ออกจากระบบเรียบร้อยแล้ว');
   };
-
-  const retryBanner = retryNotice ? (
-    <div
-      className="student-retry-banner no-print"
-      role="status"
-      aria-live="polite"
-    >
-      มีผู้ใช้งานพร้อมกันจำนวนมากหรือเครือข่ายขัดข้องชั่วคราว
-      ระบบกำลังลองเชื่อมต่อใหม่อัตโนมัติ (ครั้งที่ {retryNotice.attempt}/
-      {retryNotice.maxRetries}) กรุณารอสักครู่...
-    </div>
-  ) : null;
 
   if (restoring) {
     return (
       <>
-        {retryBanner}
+        <RetryBanner notice={retryNotice} />
         <main className="auth-layout">
           <p>กำลังตรวจสอบเซสชัน...</p>
         </main>
@@ -183,11 +216,31 @@ export function StudentPortalApp({ api }: StudentPortalAppProps) {
     );
   }
 
+  if (!session && restoreError) {
+    return (
+      <>
+        <RetryBanner notice={retryNotice} />
+        <SessionRestoreErrorView
+          schoolProfile={schoolProfile}
+          title="พอร์ทัลนักเรียน"
+          versionLabel="นักเรียน"
+          message={restoreError}
+          onRetry={() => setRestoreAttempt((prev) => prev + 1)}
+          onSignOut={() => clearLocalSession(null)}
+        />
+      </>
+    );
+  }
+
   if (!session) {
     return (
       <>
-        {retryBanner}
-        <StudentLoginPage schoolProfile={schoolProfile} onLogin={handleLogin} />
+        <RetryBanner notice={retryNotice} />
+        <StudentLoginPage
+          schoolProfile={schoolProfile}
+          notice={loginNotice}
+          onLogin={handleLogin}
+        />
       </>
     );
   }
@@ -195,12 +248,12 @@ export function StudentPortalApp({ api }: StudentPortalAppProps) {
   if (session.student.scope === 'must_change_password') {
     return (
       <>
-        {retryBanner}
+        <RetryBanner notice={retryNotice} />
         <StudentForcePasswordChangeView
           schoolProfile={schoolProfile}
           student={session.student}
           onSubmit={handleFirstPasswordChange}
-          onCancel={clearLocalSession}
+          onCancel={() => clearLocalSession(null)}
         />
       </>
     );
@@ -210,7 +263,7 @@ export function StudentPortalApp({ api }: StudentPortalAppProps) {
 
   return (
     <div className="student-portal-shell">
-      {retryBanner}
+      <RetryBanner notice={retryNotice} />
       <header className="student-topbar no-print">
         <div className="student-topbar-brand">
           <div className="brand-logo-box bg-gradient-flow">
@@ -261,7 +314,7 @@ export function StudentPortalApp({ api }: StudentPortalAppProps) {
             token={session.token}
             initialStudent={student}
             schoolProfile={schoolProfile}
-            onSessionExpired={clearLocalSession}
+            onSessionExpired={() => clearLocalSession()}
           />
         )}
       </main>

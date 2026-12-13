@@ -12,7 +12,19 @@ import {
   validatePasswordStrength,
   type ServiceContext,
 } from './context.js';
+import {
+  assertLoginNotLocked,
+  clearLoginLockout,
+  recordFailedLoginAttempt,
+  staffLockoutKey,
+} from './loginLockout.js';
 import { INITIAL_WORKBOOK_SHEETS, SHEET_HEADERS } from './sheetStore.js';
+
+const STAFF_LOCKOUT_POLICY = {
+  maxFailedAttempts: AUTH_LIMITS.MAX_FAILED_ATTEMPTS,
+  lockoutDurationSeconds: AUTH_LIMITS.LOCKOUT_DURATION_SECONDS,
+  invalidCredentialsMessage: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง',
+} as const;
 
 export interface SetupWorkbookInput {
   initialAdminUsername: string;
@@ -66,25 +78,44 @@ export function createAuthService(ctx: ServiceContext) {
     },
 
     login(input: { username: string; password: string }): LoginResult {
-      return ctx.store.withLock(() => {
-        const username = input.username.trim();
-        const accountRow = ctx.store
-          .getRows('Users')
-          .find((row) => row.username === username);
+      const username = input.username.trim();
+      if (!username || !input.password) {
+        throw new ApiError('INVALID_CREDENTIALS', 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
+      }
 
-        if (!accountRow) {
-          throw new ApiError('INVALID_CREDENTIALS', 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
-        }
+      const lockoutKey = staffLockoutKey(username);
+      const { previousCount, nowMs: checkMs } = assertLoginNotLocked(
+        ctx,
+        lockoutKey,
+      );
 
-        const expectedHash = hashPassword(
-          ctx.crypto,
-          accountRow.salt ?? '',
-          input.password,
+      const accountRow = ctx.store
+        .getRows('Users')
+        .find((row) => row.username === username);
+
+      const expectedHash = accountRow
+        ? hashPassword(ctx.crypto, accountRow.salt ?? '', input.password)
+        : '';
+      if (!accountRow || expectedHash !== accountRow.password_hash) {
+        recordFailedLoginAttempt(
+          ctx,
+          lockoutKey,
+          previousCount,
+          checkMs,
+          STAFF_LOCKOUT_POLICY,
         );
-        if (expectedHash !== accountRow.password_hash) {
-          throw new ApiError('INVALID_CREDENTIALS', 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
-        }
-        if (accountRow.status !== 'active') {
+      }
+
+      clearLoginLockout(ctx, lockoutKey);
+      if (accountRow.status !== 'active') {
+        throw new ApiError('ACCOUNT_DISABLED', 'บัญชีนี้ถูกปิดการใช้งาน');
+      }
+
+      return ctx.store.withLock(() => {
+        const currentRow = ctx.store
+          .getRows('Users')
+          .find((row) => row.user_id === accountRow.user_id);
+        if (!currentRow || currentRow.status !== 'active') {
           throw new ApiError('ACCOUNT_DISABLED', 'บัญชีนี้ถูกปิดการใช้งาน');
         }
 
@@ -103,7 +134,7 @@ export function createAuthService(ctx: ServiceContext) {
         ctx.store.appendRows('Sessions', [
           {
             token_hash: ctx.crypto.sha256Hex(rawToken),
-            user_id: accountRow.user_id ?? '',
+            user_id: currentRow.user_id ?? '',
             expires_at: expiresAt,
             created_at: now.toISOString(),
           },
@@ -112,7 +143,7 @@ export function createAuthService(ctx: ServiceContext) {
         return {
           token: rawToken,
           expiresAt,
-          account: toAuthenticatedAccount(accountRow),
+          account: toAuthenticatedAccount(currentRow),
         };
       });
     },
@@ -153,6 +184,7 @@ export function createAuthService(ctx: ServiceContext) {
         const nextSalt = ctx.crypto.randomHex(16);
         const nextHash = hashPassword(ctx.crypto, nextSalt, input.newPassword);
 
+        const currentTokenHash = ctx.crypto.sha256Hex(input.token.trim());
         ctx.store.updateRows(
           'Users',
           (row) => row.user_id === accountRow.user_id,
@@ -162,6 +194,13 @@ export function createAuthService(ctx: ServiceContext) {
             password_hash: nextHash,
             updated_at: nowIso,
           }),
+        );
+
+        ctx.store.deleteRows(
+          'Sessions',
+          (row) =>
+            row.user_id === accountRow.user_id &&
+            row.token_hash !== currentTokenHash,
         );
 
         appendAuditLog(

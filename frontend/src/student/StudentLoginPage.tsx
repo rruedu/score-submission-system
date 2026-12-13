@@ -6,11 +6,13 @@ import { showErrorModal } from '../utils/popup.js';
 
 interface StudentLoginPageProps {
   schoolProfile: SchoolProfile;
+  notice?: string | null;
   onLogin: (studentCode: string, password: string) => Promise<void>;
 }
 
 export function StudentLoginPage({
   schoolProfile,
+  notice,
   onLogin,
 }: StudentLoginPageProps) {
   const [studentCode, setStudentCode] = useState('');
@@ -58,6 +60,12 @@ export function StudentLoginPage({
         <p className="subtitle auth-subtitle">
           เข้าสู่ระบบด้วยรหัสนักเรียนเพื่อตรวจสอบผลคะแนน
         </p>
+
+        {notice && !errorMessage && (
+          <div className="alert alert-warning" role="status">
+            {notice}
+          </div>
+        )}
 
         {errorMessage && (
           <div className="alert alert-error" role="alert">

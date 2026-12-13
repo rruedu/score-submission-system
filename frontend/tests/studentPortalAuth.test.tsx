@@ -1,3 +1,4 @@
+import { ApiError } from '@shared/index.js';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -219,5 +220,92 @@ describe('Student Portal authentication, first-login change, and portal separati
       }
       await user.click(await screen.findByRole('button', { name: 'ตกลง' }));
     }
+  });
+
+  it('preserves student token and offers retry when studentGetSession fails due to transient error', async () => {
+    const user = userEvent.setup();
+    const { api: baseApi } = await seedSchoolWithActiveAndWithdrawnStudents();
+    const init = await baseApi.studentLogin({
+      studentCode: '69001',
+      password: '69001',
+    });
+    const active = await baseApi.studentChangePassword({
+      token: init.token,
+      newPassword: 'StudentPass1',
+    });
+    window.localStorage.setItem(
+      'score_system_student_session_token',
+      active.token,
+    );
+
+    let failOnce = true;
+    const flakyApi = {
+      ...baseApi,
+      async studentGetSession(token: string) {
+        if (failOnce) {
+          failOnce = false;
+          throw new ApiError(
+            'INTERNAL_ERROR',
+            'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่',
+          );
+        }
+        return baseApi.studentGetSession(token);
+      },
+    };
+
+    render(<StudentPortalApp api={flakyApi} />);
+
+    expect(
+      await screen.findByText(/ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้/),
+    ).toBeInTheDocument();
+    expect(
+      window.localStorage.getItem('score_system_student_session_token'),
+    ).toBe(active.token);
+
+    await user.click(screen.getByRole('button', { name: 'ลองเชื่อมต่อใหม่' }));
+    expect(await screen.findByText('เด็กชายกิตติ ใจดี')).toBeInTheDocument();
+  });
+
+  it('returns student to Student Login with notice when session becomes UNAUTHORIZED during voluntary password change', async () => {
+    const user = userEvent.setup();
+    const { api, adminToken } = await seedSchoolWithActiveAndWithdrawnStudents();
+    const init = await api.studentLogin({
+      studentCode: '69001',
+      password: '69001',
+    });
+    const active = await api.studentChangePassword({
+      token: init.token,
+      newPassword: 'StudentPass1',
+    });
+    window.localStorage.setItem(
+      'score_system_student_session_token',
+      active.token,
+    );
+
+    render(<StudentPortalApp api={api} />);
+    expect(await screen.findByText('เด็กชายกิตติ ใจดี')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'เปลี่ยนรหัสผ่าน' }));
+
+    // Admin resets student password in background -> revokes active token
+    await api.resetStudentPassword({
+      token: adminToken,
+      studentCode: '69001',
+    });
+
+    await user.type(screen.getByLabelText('รหัสผ่านปัจจุบัน'), 'StudentPass1');
+    await user.type(screen.getByLabelText('รหัสผ่านใหม่'), 'StudentPass2');
+    await user.type(screen.getByLabelText('ยืนยันรหัสผ่านใหม่'), 'StudentPass2');
+    await user.click(screen.getByRole('button', { name: 'บันทึกรหัสผ่านใหม่' }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'พอร์ทัลนักเรียน' }),
+    ).toBeInTheDocument();
+    expect(
+      window.localStorage.getItem('score_system_student_session_token'),
+    ).toBeNull();
+    expect(
+      screen.getByText(/เซสชันนักเรียนถูกยกเลิก|กรุณาเข้าสู่ระบบใหม่/),
+    ).toBeInTheDocument();
   });
 });

@@ -6,10 +6,11 @@ import { getErrorMessage } from './errors.js';
 
 interface LoginPageProps {
   schoolProfile: SchoolProfile;
+  notice?: string | null;
   onLogin: (username: string, password: string) => Promise<void>;
 }
 
-export function LoginPage({ schoolProfile, onLogin }: LoginPageProps) {
+export function LoginPage({ schoolProfile, notice, onLogin }: LoginPageProps) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -50,6 +51,12 @@ export function LoginPage({ schoolProfile, onLogin }: LoginPageProps) {
           ระบบส่งผลคะแนน
         </h1>
         <p className="subtitle auth-subtitle">เข้าสู่ระบบสำหรับครูและแอดมิน</p>
+
+        {notice && !errorMessage && (
+          <div className="alert alert-warning" role="status">
+            {notice}
+          </div>
+        )}
 
         {errorMessage && (
           <div className="alert alert-error" role="alert">

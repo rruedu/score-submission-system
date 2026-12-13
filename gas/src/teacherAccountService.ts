@@ -15,6 +15,7 @@ import {
   validatePasswordStrength,
   type ServiceContext,
 } from './context.js';
+import { clearLoginLockout, staffLockoutKey } from './loginLockout.js';
 import type { SheetRow } from './sheetStore.js';
 import { invalidateStudentRoomScoresForTeacher } from './studentPortalCache.js';
 
@@ -168,6 +169,15 @@ export function createTeacherAccountService(ctx: ServiceContext) {
             updated_at: nowIso,
           }),
         );
+
+        ctx.store.deleteRows(
+          'Sessions',
+          (row) => row.user_id === input.teacherId,
+        );
+
+        if (targetRow.username) {
+          clearLoginLockout(ctx, staffLockoutKey(targetRow.username));
+        }
 
         appendAuditLog(
           ctx,

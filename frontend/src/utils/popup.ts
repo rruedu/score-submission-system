@@ -1,4 +1,5 @@
 import Swal from 'sweetalert2';
+import { isSessionInvalidError } from '../api/sessionGuard.js';
 import { getErrorMessage } from '../app/errors.js';
 
 const PURPLE_PRIMARY = '#9333ea';
@@ -133,7 +134,9 @@ export async function runWithPopup<T>(options: {
   } catch (error) {
     const message = getErrorMessage(error, options.errorFallback);
     options.onError?.(message);
-    await showErrorModal(message);
+    if (!isSessionInvalidError(error)) {
+      await showErrorModal(message);
+    }
     return undefined;
   }
 }

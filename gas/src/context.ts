@@ -58,7 +58,6 @@ export function requireAuthenticatedRow(
   const nowMs = ctx.clock.now().getTime();
   const expiresMs = Date.parse(sessionRow.expires_at ?? '');
   if (!Number.isFinite(expiresMs) || expiresMs <= nowMs) {
-    ctx.store.deleteRows('Sessions', (row) => row.token_hash === tokenHash);
     throw new ApiError('UNAUTHORIZED', 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
   }
 
