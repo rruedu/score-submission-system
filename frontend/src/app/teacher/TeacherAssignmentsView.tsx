@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   GRADING_PERIOD_LABELS,
   GRADING_PERIOD_ORDER,
+  normalizeSubjectCode,
   type ApiClient,
   type MaxScoresByPeriod,
   type RoomOption,
@@ -27,10 +28,6 @@ const DEFAULT_MAX_SCORES: MaxScoresByPeriod = {
   post_midterm: 25,
   final: 30,
 };
-
-function normalizeSubjectCode(code: string): string {
-  return code.trim().toLowerCase();
-}
 
 interface GradeRoomGroup {
   gradeLevel: string;
@@ -551,7 +548,7 @@ export function TeacherAssignmentsView({
                                 </span>
                                 {isDuplicate && (
                                   <span className="badge badge-muted">
-                                    มีวิชานี้แล้ว
+                                    มีรายวิชานี้แล้ว
                                   </span>
                                 )}
                               </label>
@@ -610,7 +607,7 @@ export function TeacherAssignmentsView({
                       className="btn-secondary btn-compact"
                       onClick={() => handlePrefillAddRooms(group)}
                     >
-                      + เพิ่มห้องในวิชานี้
+                      + เพิ่มห้องในรายวิชานี้
                     </button>
                   )}
                 </div>

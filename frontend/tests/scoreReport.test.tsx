@@ -220,6 +220,13 @@ describe('Printable Score Reports UI', () => {
       screen.getByLabelText('ชื่อครูที่ปรึกษา (คนที่ 2)'),
       'ครูที่ปรึกษา สอง',
     );
+    await user.click(
+      screen.getByRole('button', { name: 'บันทึกครูที่ปรึกษาห้องนี้' }),
+    );
+    expect(
+      (await screen.findAllByText('บันทึกครูที่ปรึกษาประจำห้องเรียบร้อยแล้ว'))
+        .length,
+    ).toBeGreaterThanOrEqual(1);
     expect(within(firstPage).getByText('(ครูที่ปรึกษา หนึ่ง)')).toBeInTheDocument();
     expect(within(firstPage).getByText('(ครูที่ปรึกษา สอง)')).toBeInTheDocument();
     expect(within(firstPage).getByText('(นายประสิทธิ์ ผอ.)')).toBeInTheDocument();
@@ -243,6 +250,22 @@ describe('Printable Score Reports UI', () => {
     expect(filteredPages).toHaveLength(1);
     expect(filteredPages[0]!.closest('article')).toHaveTextContent('เด็กหญิงมานี');
 
+    // Switching to Below-Half Follow-Up Report while a single passing student is selected
+    // still summarizes the entire room (2 students, 1 flagged: เด็กชายกิตติ) and disables single-student select
+    await user.click(
+      screen.getByRole('button', { name: 'รายงานติดตามคะแนนไม่ผ่านครึ่ง' }),
+    );
+    expect(screen.getByLabelText('นักเรียนที่ต้องการพิมพ์')).toBeDisabled();
+    expect(
+      screen.getByTestId('follow-up-summary-strip'),
+    ).toHaveTextContent(/นักเรียนทั้งหมด 2 คน/);
+    expect(
+      screen.getByTestId('follow-up-summary-strip'),
+    ).toHaveTextContent(/ต้องติดตาม 1 คน/);
+    await user.click(
+      screen.getByRole('button', { name: 'ใบแจ้งผลคะแนนรายบุคคล (A4 รายคน)' }),
+    );
+
     // Logout -> Admin logs in and can also open พิมพ์รายงานคะแนน directly
     await user.click(screen.getByRole('button', { name: 'ออกจากระบบ' }));
     await user.click(
@@ -264,7 +287,7 @@ describe('Printable Score Reports UI', () => {
     expect(
       await screen.findAllByRole('heading', { name: 'ใบแจ้งผลคะแนนรายบุคคล' }),
     ).toHaveLength(2);
-    // Persisted advisor names from localStorage are remembered for ม.1/1
+    // Persisted advisor names from server (RoomAdvisors) are remembered for ม.1/1
     expect(screen.getByLabelText('ชื่อครูที่ปรึกษา (คนที่ 1)')).toHaveValue(
       'ครูที่ปรึกษา หนึ่ง',
     );

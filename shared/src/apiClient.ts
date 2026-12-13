@@ -189,15 +189,11 @@ export interface GetRoomScoreReportInput {
   room: string;
 }
 
-export interface UpdateRoomAdvisorsInput {
+export interface UpdateRoomAdvisorsInput extends RoomAdvisorsRecord {
   token: string;
   termId: string;
   gradeLevel: string;
   room: string;
-  advisor1TeacherId: string;
-  advisor1Name: string;
-  advisor2TeacherId: string;
-  advisor2Name: string;
 }
 
 export interface ListAuditLogsInput {

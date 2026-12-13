@@ -41,6 +41,7 @@ interface AdvisorPickerFieldProps {
   manualName: string;
   hasMissingSignatureWarning: boolean;
   activeTeachers: readonly TeacherSignatureEntry[];
+  disabled?: boolean;
   onTeacherIdChange: (teacherId: string) => void;
   onManualNameChange: (name: string) => void;
 }
@@ -51,6 +52,7 @@ export function AdvisorPickerField({
   manualName,
   hasMissingSignatureWarning,
   activeTeachers,
+  disabled = false,
   onTeacherIdChange,
   onManualNameChange,
 }: AdvisorPickerFieldProps) {
@@ -60,6 +62,7 @@ export function AdvisorPickerField({
         <span>เลือกครูที่ปรึกษา ({slotLabel})</span>
         <select
           value={teacherId}
+          disabled={disabled}
           onChange={(e) => onTeacherIdChange(e.target.value)}
         >
           <option value="">-- พิมพ์ชื่อเอง / เว้นว่าง --</option>
@@ -84,6 +87,7 @@ export function AdvisorPickerField({
             type="text"
             placeholder="เว้นว่างได้หากต้องการเขียนมือ"
             value={manualName}
+            disabled={disabled}
             onChange={(e) => onManualNameChange(e.target.value)}
           />
         </label>

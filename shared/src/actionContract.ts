@@ -461,6 +461,15 @@ const decodeRoomScope = (
   room: requireString(payload, 'room'),
 });
 
+const decodeRoomAdvisors = (
+  payload: Record<string, unknown>,
+): RoomAdvisorsRecord => ({
+  advisor1TeacherId: requireString(payload, 'advisor1TeacherId'),
+  advisor1Name: requireString(payload, 'advisor1Name'),
+  advisor2TeacherId: requireString(payload, 'advisor2TeacherId'),
+  advisor2Name: requireString(payload, 'advisor2Name'),
+});
+
 export type ActionDecoderMap = {
   [K in ActionName]: (payload: Record<string, unknown>) => ActionPayload<K>;
 };
@@ -600,14 +609,8 @@ export const ACTION_DECODERS: ActionDecoderMap = {
   getConsolidatedExportData: decodeRoomScope,
   getRoomScoreReport: decodeRoomScope,
   updateRoomAdvisors: (p) => ({
-    token: requireString(p, 'token'),
-    termId: requireString(p, 'termId'),
-    gradeLevel: requireString(p, 'gradeLevel'),
-    room: requireString(p, 'room'),
-    advisor1TeacherId: requireString(p, 'advisor1TeacherId'),
-    advisor1Name: requireString(p, 'advisor1Name'),
-    advisor2TeacherId: requireString(p, 'advisor2TeacherId'),
-    advisor2Name: requireString(p, 'advisor2Name'),
+    ...decodeRoomScope(p),
+    ...decodeRoomAdvisors(p),
   }),
   listAuditLogs: (p) => ({
     token: requireString(p, 'token'),

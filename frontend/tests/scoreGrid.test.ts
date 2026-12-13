@@ -136,6 +136,11 @@ describe('scoreGrid pure state, paste, navigation, and validation module', () =>
     expect(errorState.cellErrors[cellKey('s-2', 'pre_midterm')]).toContain('0 ถึง 25');
     expect(errorState.rowTotals['s-1']).toBe(40);
     expect(errorState.rowTotals['s-2']).toBe(18);
+    expect(errorState.openPeriodsAllFilled.pre_midterm).toBe(false);
+    expect(errorState.openPeriodFilledCounts.pre_midterm).toEqual({
+      filledCount: 1,
+      totalCount: 2,
+    });
   });
 
   it('applies spreadsheet TSV paste only to Open cells and resolves keyboard navigation targets', () => {

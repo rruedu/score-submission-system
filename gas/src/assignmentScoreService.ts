@@ -2,6 +2,7 @@ import {
   ApiError,
   GRADING_PERIOD_LABELS,
   GRADING_PERIOD_ORDER,
+  normalizeSubjectCode,
   type AccountRole,
   type CreateTeachingAssignmentInput,
   type CreateTeachingAssignmentsInput,
@@ -31,10 +32,6 @@ import {
   resolveEffectivePeriodStatus,
   roomKey,
 } from './termSnapshot.js';
-
-function normalizeSubjectCode(code: string): string {
-  return code.trim().toLowerCase();
-}
 
 function validateMaxScoresSum(maxScores: MaxScoresByPeriod): void {
   let sum = 0;

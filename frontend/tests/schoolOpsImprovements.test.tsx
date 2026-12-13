@@ -174,6 +174,22 @@ describe('School operational UI improvements (#1-#6)', () => {
       'ครูที่ปรึกษา ซิงก์เซิร์ฟเวอร์',
     );
 
+    // Clearing Room Advisors and saving syncs empty values cleanly (no stale localStorage fallback)
+    await user.selectOptions(
+      screen.getByLabelText('เลือกครูที่ปรึกษา (คนที่ 1)'),
+      '',
+    );
+    await user.clear(screen.getByLabelText('ชื่อครูที่ปรึกษา (คนที่ 2)'));
+    await user.click(
+      screen.getByRole('button', { name: 'บันทึกครูที่ปรึกษาห้องนี้' }),
+    );
+    expect(
+      (await screen.findAllByText('บันทึกครูที่ปรึกษาประจำห้องเรียบร้อยแล้ว'))
+        .length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(screen.getByLabelText('ชื่อครูที่ปรึกษา (คนที่ 1)')).toHaveValue('');
+    expect(screen.getByLabelText('ชื่อครูที่ปรึกษา (คนที่ 2)')).toHaveValue('');
+
     // Admin searches teachers in TeacherAccountsView
     await user.click(screen.getByRole('button', { name: 'จัดการบัญชีครู' }));
     await screen.findByText('ครูสมศรี วิทย์');
@@ -216,5 +232,27 @@ describe('School operational UI improvements (#1-#6)', () => {
     expect(
       (await screen.findAllByText('COPY_STUDENTS_FROM_TERM')).length,
     ).toBeGreaterThanOrEqual(2);
+
+    // Past term (1/2569) in Student Score Report disables Room Advisors editing
+    await user.click(
+      screen.getByRole('button', { name: 'พิมพ์รายงานคะแนน' }),
+    );
+    await user.selectOptions(
+      await screen.findByLabelText('ภาคเรียน'),
+      term1.id,
+    );
+    await screen.findByRole('option', { name: /ม\.1\/1/ });
+    await user.selectOptions(
+      screen.getByLabelText('ระดับชั้น / ห้องเรียน'),
+      'ม.1::1',
+    );
+    await screen.findByRole('heading', { name: 'ใบแจ้งผลคะแนนรายบุคคล' });
+    expect(screen.getByText('ภาคเรียนเก่า (อ่านอย่างเดียว)')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'บันทึกครูที่ปรึกษาห้องนี้' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByLabelText('เลือกครูที่ปรึกษา (คนที่ 1)'),
+    ).toBeDisabled();
   });
 });

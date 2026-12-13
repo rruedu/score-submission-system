@@ -127,11 +127,12 @@ describe('Teacher Teaching Assignment Setup UI', () => {
     expect(screen.getByLabelText('รหัสวิชา')).toHaveValue('');
     expect(screen.getByLabelText('ชื่อวิชา')).toHaveValue('');
 
-    // Clicking "+ เพิ่มห้องในวิชานี้" pre-fills subjectCode, subjectName, and maxScores (30/20/20/30)
-    // and marks existing rooms ม.1/1 & ม.1/2 as "(มีวิชานี้แล้ว)" and disabled
+    // Clicking "+ เพิ่มห้องในรายวิชานี้" pre-fills subjectCode, subjectName, and maxScores (30/20/20/30)
+    // and marks existing rooms ม.1/1 & ม.1/2 as "(มีรายวิชานี้แล้ว)" and disabled
     await user.click(
-      screen.getByRole('button', { name: '+ เพิ่มห้องในวิชานี้' }),
+      screen.getByRole('button', { name: '+ เพิ่มห้องในรายวิชานี้' }),
     );
+    expect(screen.getAllByText('มีรายวิชานี้แล้ว')).toHaveLength(2);
     expect(screen.getByLabelText('รหัสวิชา')).toHaveValue('ว21101');
     expect(screen.getByLabelText('ชื่อวิชา')).toHaveValue('วิทยาศาสตร์ 1');
     expect(screen.getByLabelText('คะแนนเต็ม ก่อนกลางภาค')).toHaveValue(30);

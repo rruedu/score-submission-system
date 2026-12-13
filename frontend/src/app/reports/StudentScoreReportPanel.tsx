@@ -145,7 +145,14 @@ export function StudentScoreReportPanel({
     },
   );
 
+  const selectedTerm = useMemo(
+    () => terms.find((t) => t.id === selectedTermId) ?? null,
+    [terms, selectedTermId],
+  );
   const report = reportQuery.data ?? null;
+  const isReadOnlyTerm = Boolean(
+    report ? !report.term.isActive : selectedTerm && !selectedTerm.isActive,
+  );
   const loading = roomsQuery.loading || reportQuery.loading;
   const refreshing = roomsQuery.refreshing || reportQuery.refreshing;
   const [advisorActionError, setAdvisorActionError] = useState<string | null>(
@@ -172,7 +179,7 @@ export function StudentScoreReportPanel({
   );
 
   const handleSaveRoomAdvisors = async () => {
-    if (!selectedTermId || !parsedRoom) {
+    if (!selectedTermId || !parsedRoom || isReadOnlyTerm) {
       return;
     }
     setAdvisorActionError(null);
@@ -189,10 +196,7 @@ export function StudentScoreReportPanel({
           termId: selectedTermId,
           gradeLevel: parsedRoom.gradeLevel,
           room: parsedRoom.room,
-          advisor1TeacherId: advisors.advisor1TeacherId,
-          advisor1Name: advisors.advisor1,
-          advisor2TeacherId: advisors.advisor2TeacherId,
-          advisor2Name: advisors.advisor2,
+          ...advisors,
         }),
     });
     if (saved) {
@@ -245,25 +249,29 @@ export function StudentScoreReportPanel({
     );
   }, [report, activePeriodKeys]);
 
+  const reportStudentCount =
+    reportMode === 'followup'
+      ? (report?.students.length ?? 0)
+      : targetStudents.length;
+
   const canPrint = Boolean(
     report &&
       visiblePeriodKeys.length > 0 &&
       activePeriodKeys.length > 0 &&
       report.assignments.length > 0 &&
-      targetStudents.length > 0,
+      reportStudentCount > 0,
   );
 
   const followUpSummary = useMemo(() => {
     if (!report || reportMode !== 'followup') {
       return null;
     }
-    return buildRoomFollowUpSummary(report, targetStudents, activePeriodKeys, {
+    return buildRoomFollowUpSummary(report, report.students, activePeriodKeys, {
       includeMissing: includeMissingInFollowUp,
     });
   }, [
     report,
     reportMode,
-    targetStudents,
     activePeriodKeys,
     includeMissingInFollowUp,
   ]);
@@ -389,9 +397,13 @@ export function StudentScoreReportPanel({
           <label className="field">
             <span>นักเรียนที่ต้องการพิมพ์</span>
             <select
-              value={selectedStudentId}
+              value={reportMode === 'followup' ? '' : selectedStudentId}
               onChange={(e) => setSelectedStudentId(e.target.value)}
-              disabled={!report || report.students.length === 0}
+              disabled={
+                !report ||
+                report.students.length === 0 ||
+                reportMode === 'followup'
+              }
             >
               <option value="">
                 ทุกคนในห้อง ({report?.students.length ?? 0} คน)
@@ -414,11 +426,12 @@ export function StudentScoreReportPanel({
                 manualName={advisor1.manualName}
                 hasMissingSignatureWarning={advisor1.hasMissingSignatureWarning}
                 activeTeachers={activeTeacherOptions}
+                disabled={isReadOnlyTerm}
                 onTeacherIdChange={(advisor1TeacherId) =>
                   updateAdvisors({ advisor1TeacherId })
                 }
                 onManualNameChange={(advisor1Name) =>
-                  updateAdvisors({ advisor1: advisor1Name })
+                  updateAdvisors({ advisor1Name })
                 }
               />
               <AdvisorPickerField
@@ -427,11 +440,12 @@ export function StudentScoreReportPanel({
                 manualName={advisor2.manualName}
                 hasMissingSignatureWarning={advisor2.hasMissingSignatureWarning}
                 activeTeachers={activeTeacherOptions}
+                disabled={isReadOnlyTerm}
                 onTeacherIdChange={(advisor2TeacherId) =>
                   updateAdvisors({ advisor2TeacherId })
                 }
                 onManualNameChange={(advisor2Name) =>
-                  updateAdvisors({ advisor2: advisor2Name })
+                  updateAdvisors({ advisor2Name })
                 }
               />
             </div>
@@ -457,15 +471,20 @@ export function StudentScoreReportPanel({
                     </span>
                   )}
               </div>
-              {selectedTermId && (
-                <button
-                  type="button"
-                  className="btn-secondary btn-compact"
-                  onClick={() => void handleSaveRoomAdvisors()}
-                >
-                  บันทึกครูที่ปรึกษาห้องนี้
-                </button>
-              )}
+              {selectedTermId &&
+                (isReadOnlyTerm ? (
+                  <span className="subtitle" style={{ fontSize: '0.85rem' }}>
+                    ภาคเรียนเก่า (อ่านอย่างเดียว)
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn-secondary btn-compact"
+                    onClick={() => void handleSaveRoomAdvisors()}
+                  >
+                    บันทึกครูที่ปรึกษาห้องนี้
+                  </button>
+                ))}
             </div>
           </>
         )}
@@ -583,7 +602,7 @@ export function StudentScoreReportPanel({
             ในภาคเรียน {report.term.displayLabel}
           </p>
         </section>
-      ) : targetStudents.length === 0 ? (
+      ) : reportStudentCount === 0 ? (
         <section className="card">
           <p className="subtitle">ไม่พบรายชื่อนักเรียนที่กำลังศึกษาในห้องนี้</p>
         </section>

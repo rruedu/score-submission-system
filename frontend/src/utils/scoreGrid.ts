@@ -117,7 +117,7 @@ export function deriveScoreGridState(
         continue;
       }
 
-      if (draftRaw.trim() === '') {
+      if (draftRaw.trim() === '' || !parsed.valid) {
         openPeriodsAllFilled[period.periodKey] = false;
       } else {
         const counter = openPeriodFilledCounts[period.periodKey];

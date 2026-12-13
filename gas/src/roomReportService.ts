@@ -1,5 +1,6 @@
 import {
   ApiError,
+  EMPTY_ROOM_ADVISORS,
   type GetRoomScoreReportInput,
   type RoomAdvisorsRecord,
   type RoomScoreReportData,
@@ -26,11 +27,14 @@ export function createRoomReportService(ctx: ServiceContext) {
           r.grade_level === gradeLevel &&
           r.room === room,
       );
+    if (!row) {
+      return { ...EMPTY_ROOM_ADVISORS };
+    }
     return {
-      advisor1TeacherId: row?.advisor1_teacher_id ?? '',
-      advisor1Name: row?.advisor1_name ?? '',
-      advisor2TeacherId: row?.advisor2_teacher_id ?? '',
-      advisor2Name: row?.advisor2_name ?? '',
+      advisor1TeacherId: row.advisor1_teacher_id ?? '',
+      advisor1Name: row.advisor1_name ?? '',
+      advisor2TeacherId: row.advisor2_teacher_id ?? '',
+      advisor2Name: row.advisor2_name ?? '',
     };
   };
 
@@ -63,7 +67,13 @@ export function createRoomReportService(ctx: ServiceContext) {
     updateRoomAdvisors(input: UpdateRoomAdvisorsInput): RoomAdvisorsRecord {
       return ctx.store.withLock(() => {
         const accountRow = requireAuthenticatedRow(ctx, input.token);
-        getTermRowOrThrow(ctx.store, input.termId);
+        const termRow = getTermRowOrThrow(ctx.store, input.termId);
+        if (termRow.is_active !== 'true') {
+          throw new ApiError(
+            'VALIDATION_ERROR',
+            'ไม่สามารถแก้ไขครูที่ปรึกษาประจำห้องในภาคเรียนเก่าได้',
+          );
+        }
 
         const gradeLevel = input.gradeLevel.trim();
         const room = input.room.trim();

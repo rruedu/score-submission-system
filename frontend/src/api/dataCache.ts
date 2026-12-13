@@ -133,6 +133,12 @@ const SCORE_INVALIDATION_PREFIXES = [
 const CACHE_POLICY: CachePolicyMap = {
   login: { clearAll: true },
   logout: { clearAll: true },
+  changePassword: {
+    invalidate: ([input]) => ({
+      token: input.token,
+      prefixes: ['auditLogs'],
+    }),
+  },
 
   listTeachers: { readKey: ([token]) => cacheKeys.teachers(token) },
   createTeacher: {
@@ -145,6 +151,12 @@ const CACHE_POLICY: CachePolicyMap = {
     invalidate: ([input]) => ({
       token: input.token,
       prefixes: ['teachers', 'dashboard', 'roomReport', 'signatures'],
+    }),
+  },
+  resetTeacherPassword: {
+    invalidate: ([input]) => ({
+      token: input.token,
+      prefixes: ['auditLogs'],
     }),
   },
   bulkImportTeachers: {
@@ -278,6 +290,13 @@ const CACHE_POLICY: CachePolicyMap = {
     readKey: ([input]) => cacheKeys.auditLogs(input.token, input.limit ?? 200),
   },
 
+  updateSchoolProfile: {
+    invalidate: ([input]) => ({
+      token: input.token,
+      prefixes: ['auditLogs'],
+    }),
+  },
+
   getSignatureDirectory: {
     readKey: ([token]) => cacheKeys.signatures(token),
   },
@@ -371,7 +390,9 @@ export function createCachingApiClient(base: ApiClient): ApiClient {
         invalidateCachePrefixes(
           cachedApi as unknown as ApiClient,
           token,
-          prefixes,
+          prefixes.includes('auditLogs')
+            ? prefixes
+            : [...prefixes, 'auditLogs'],
         );
       }
       return result;

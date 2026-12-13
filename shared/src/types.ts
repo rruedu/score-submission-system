@@ -221,6 +221,18 @@ export interface RoomAdvisorsRecord {
   advisor2Name: string;
 }
 
+export const EMPTY_ROOM_ADVISORS: RoomAdvisorsRecord = {
+  advisor1TeacherId: '',
+  advisor1Name: '',
+  advisor2TeacherId: '',
+  advisor2Name: '',
+};
+
+/** Normalizes a Teaching Assignment subject code for case-insensitive duplicate checks. */
+export function normalizeSubjectCode(code: string): string {
+  return code.trim().toLowerCase();
+}
+
 export interface RoomScoreReportData {
   term: AcademicTerm;
   gradeLevel: string;

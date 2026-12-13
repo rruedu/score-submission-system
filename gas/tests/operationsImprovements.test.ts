@@ -206,6 +206,27 @@ describe('Operational improvements (delete assignment, shared room advisors, cop
       advisor2Name: '',
     });
     expect(store.getRows('RoomAdvisors')).toHaveLength(1);
+
+    // Past (inactive) term cannot update RoomAdvisors (read-only rule)
+    backend.createTerm({
+      token: adminToken,
+      academicYear: '2569',
+      termNumber: '2',
+      displayLabel: '2/2569',
+      activate: true,
+    });
+    expect(() =>
+      backend.updateRoomAdvisors({
+        token: adminToken,
+        termId: term1.id,
+        gradeLevel: 'ม.1',
+        room: '1',
+        advisor1TeacherId: '',
+        advisor1Name: 'พยายามแก้ภาคเรียนเก่า',
+        advisor2TeacherId: '',
+        advisor2Name: '',
+      }),
+    ).toThrow(/ภาคเรียนเก่า/);
   });
 
   it('copies only active students across Academic Terms while skipping existing studentCodes', () => {
