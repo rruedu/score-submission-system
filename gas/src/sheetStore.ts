@@ -7,7 +7,8 @@ export type SheetName =
   | 'Scores'
   | 'Sessions'
   | 'AuditLogs'
-  | 'Settings';
+  | 'Settings'
+  | 'TeacherSignatures';
 
 export type SheetRow = Record<string, string>;
 
@@ -93,6 +94,7 @@ export const SHEET_HEADERS: Record<SheetName, readonly string[]> = {
     'created_at',
   ],
   Settings: ['key', 'value', 'updated_at'],
+  TeacherSignatures: ['user_id', 'signature_data_url', 'updated_at'],
 };
 
 export interface SheetStore {

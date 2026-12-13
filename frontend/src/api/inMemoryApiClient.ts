@@ -5,6 +5,7 @@ import {
   GRADING_PERIOD_LABELS,
   GRADING_PERIOD_ORDER,
   validateSchoolLogoDataUrl,
+  validateSignatureDataUrl,
   type AcademicTerm,
   type AccountRole,
   type AdminAssignmentRow,
@@ -23,11 +24,13 @@ import {
   type RoomScoreReportStudent,
   type SchoolProfile,
   type ScoreValuesByPeriod,
+  type SignatureDirectory,
   type StudentRecord,
   type StudentScoreRow,
   type SubmissionStatusByPeriod,
   type SubmittedAtByPeriod,
   type TeacherAccountSummary,
+  type TeacherSignatureEntry,
   type TeachingAssignmentDetail,
   type TeachingAssignmentSummary,
   type VisiblePeriodInfo,
@@ -94,6 +97,8 @@ export function createInMemoryApiClient(
     directorName: '',
     directorTitle: DEFAULT_DIRECTOR_TITLE,
   };
+  let directorSignatureDataUrl: string | null = null;
+  const teacherSignatures = new Map<string, string | null>();
   let idCounter = 0;
 
   const scoreKey = (assignmentId: string, studentId: string) =>
@@ -1071,6 +1076,55 @@ export function createInMemoryApiClient(
           (input.directorTitle ?? '').trim() || DEFAULT_DIRECTOR_TITLE,
       };
       return { ...schoolProfile };
+    },
+
+    async getSignatureDirectory(token): Promise<SignatureDirectory> {
+      requireAccountByToken(token);
+      const teachers: TeacherSignatureEntry[] = [...accounts.values()]
+        .filter((acc) => acc.role === 'teacher')
+        .map((acc) => ({
+          teacherId: acc.id,
+          fullName: acc.fullName,
+          status: (acc.active ? 'active' : 'disabled') as 'active' | 'disabled',
+          signatureDataUrl: teacherSignatures.get(acc.id) ?? null,
+        }))
+        .sort((a, b) => a.fullName.localeCompare(b.fullName, 'th'));
+
+      return {
+        directorSignatureDataUrl,
+        teachers,
+      };
+    },
+
+    async updateMySignature(input) {
+      const account = requireAccountByToken(input.token);
+      const signatureDataUrl = validateSignatureDataUrl(input.signatureDataUrl);
+      teacherSignatures.set(account.id, signatureDataUrl);
+      return { signatureDataUrl };
+    },
+
+    async updateTeacherSignature(input) {
+      requireAdmin(input.token);
+      const target = findAccountById(input.teacherId);
+      if (!target || target.role !== 'teacher') {
+        throw new ApiError('NOT_FOUND', 'ไม่พบบัญชีครูที่ต้องการแก้ไขลายเซ็น');
+      }
+      const signatureDataUrl = validateSignatureDataUrl(input.signatureDataUrl);
+      teacherSignatures.set(target.id, signatureDataUrl);
+      return {
+        teacherId: target.id,
+        fullName: target.fullName,
+        status: target.active ? 'active' : 'disabled',
+        signatureDataUrl,
+      };
+    },
+
+    async updateDirectorSignature(input) {
+      requireAdmin(input.token);
+      directorSignatureDataUrl = validateSignatureDataUrl(
+        input.signatureDataUrl,
+      );
+      return { directorSignatureDataUrl };
     },
   };
 }

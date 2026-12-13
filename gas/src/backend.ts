@@ -5,6 +5,7 @@ import type { ServiceContext } from './context.js';
 import type { Clock, CryptoProvider } from './ports.js';
 import { createRoomReportService } from './roomReportService.js';
 import { createSchoolProfileService } from './schoolProfileService.js';
+import { createSignatureService } from './signatureService.js';
 import type { SheetStore } from './sheetStore.js';
 import { createStudentRosterService } from './studentRosterService.js';
 import { createTeacherAccountService } from './teacherAccountService.js';
@@ -27,6 +28,7 @@ export function createBackend(
     ...createAdminDashboardService(ctx),
     ...createRoomReportService(ctx),
     ...createSchoolProfileService(ctx),
+    ...createSignatureService(ctx),
   };
 }
 

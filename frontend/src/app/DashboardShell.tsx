@@ -20,6 +20,7 @@ import {
   LogoutIcon,
   MenuIcon,
   PrinterIcon,
+  SignatureIcon,
   StudentsIcon,
   UsersGearIcon,
 } from './Icons.js';
@@ -29,6 +30,7 @@ import { SchoolSettingsView } from './admin/SchoolSettingsView.js';
 import { StudentRosterView } from './admin/StudentRosterView.js';
 import { TeacherAccountsView } from './admin/TeacherAccountsView.js';
 import { TermsAndPeriodsView } from './admin/TermsAndPeriodsView.js';
+import { MySignatureView } from './teacher/MySignatureView.js';
 import { ScoreEntryGridView } from './teacher/ScoreEntryGridView.js';
 import {
   ScoreReportView,
@@ -56,7 +58,13 @@ type AdminSection =
   | 'school'
   | 'password';
 
-type TeacherSection = 'home' | 'assignments' | 'scores' | 'reports' | 'password';
+type TeacherSection =
+  | 'home'
+  | 'assignments'
+  | 'scores'
+  | 'reports'
+  | 'signature'
+  | 'password';
 
 export type DashboardSection = AdminSection | TeacherSection;
 
@@ -82,6 +90,7 @@ const TEACHER_NAV: readonly NavEntry[] = [
   { id: 'assignments', label: 'รายวิชาที่สอน', iconClass: 'nav-icon-indigo', Icon: BookOpenIcon },
   { id: 'scores', label: 'กรอกและนำเข้าคะแนน', iconClass: 'nav-icon-pink', Icon: GridEditIcon },
   { id: 'reports', label: 'พิมพ์รายงานคะแนน', iconClass: 'nav-icon-emerald', Icon: PrinterIcon },
+  { id: 'signature', label: 'ลายเซ็นของฉัน', iconClass: 'nav-icon-amber', Icon: SignatureIcon },
 ];
 
 export function DashboardShell({
@@ -245,6 +254,9 @@ export function DashboardShell({
           schoolProfile={schoolProfile}
         />
       );
+    }
+    if (account.role === 'teacher' && activeSection === 'signature') {
+      return <MySignatureView api={api} token={token} account={account} />;
     }
 
     return (

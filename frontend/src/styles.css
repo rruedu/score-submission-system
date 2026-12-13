@@ -1162,8 +1162,84 @@ body {
   line-height: 1.45;
 }
 
+.signature-line-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 44px;
+  padding-top: 22px;
+}
+
+.signature-stamp-img {
+  position: absolute;
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-42%);
+  max-height: 42px;
+  max-width: 150px;
+  object-fit: contain;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+}
+
 .signature-line {
   white-space: nowrap;
+}
+
+/* Signature Pad Editor */
+.signature-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.signature-pad-area {
+  margin-top: 0.25rem;
+}
+
+.signature-canvas {
+  display: block;
+  width: 100%;
+  max-width: 360px;
+  height: 130px;
+  background: #ffffff;
+  border: 1.5px dashed #94a3b8;
+  border-radius: 0.75rem;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.signature-preview-panel {
+  border-top: 1px solid var(--border-soft);
+  padding-top: 0.65rem;
+}
+
+.signature-preview-stage {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+  padding: 0.75rem 1rem 0.25rem;
+  margin-top: 0.45rem;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.65rem;
+}
+
+.signature-preview-img {
+  max-height: 52px;
+  max-width: 180px;
+  object-fit: contain;
+  margin-bottom: -10px;
+  mix-blend-mode: multiply;
+}
+
+.signature-preview-line {
+  font-family: var(--font-print);
+  color: #334155;
+  font-size: 0.95rem;
 }
 
 .signature-name {
@@ -1342,6 +1418,11 @@ body {
   .paper-canvas .data-table td.score-below-half strong {
     color: #dc2626 !important;
     font-weight: 700 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .signature-stamp-img {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }

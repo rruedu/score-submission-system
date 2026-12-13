@@ -14,9 +14,11 @@ import type {
   RoomOption,
   RoomScoreReportData,
   SchoolProfile,
+  SignatureDirectory,
   StudentRecord,
   StudentStatus,
   TeacherAccountSummary,
+  TeacherSignatureEntry,
   TeachingAssignmentDetail,
   TeachingAssignmentSummary,
 } from './types.js';
@@ -167,6 +169,22 @@ export interface UpdateSchoolProfileInput {
   directorTitle?: string;
 }
 
+export interface UpdateMySignatureInput {
+  token: string;
+  signatureDataUrl: string | null;
+}
+
+export interface UpdateTeacherSignatureInput {
+  token: string;
+  teacherId: string;
+  signatureDataUrl: string | null;
+}
+
+export interface UpdateDirectorSignatureInput {
+  token: string;
+  signatureDataUrl: string | null;
+}
+
 export interface ApiClient {
   login(input: LoginInput): Promise<LoginResult>;
   getSession(token: string): Promise<AuthenticatedAccount>;
@@ -222,4 +240,15 @@ export interface ApiClient {
 
   getSchoolProfile(): Promise<SchoolProfile>;
   updateSchoolProfile(input: UpdateSchoolProfileInput): Promise<SchoolProfile>;
+
+  getSignatureDirectory(token: string): Promise<SignatureDirectory>;
+  updateMySignature(
+    input: UpdateMySignatureInput,
+  ): Promise<{ signatureDataUrl: string | null }>;
+  updateTeacherSignature(
+    input: UpdateTeacherSignatureInput,
+  ): Promise<TeacherSignatureEntry>;
+  updateDirectorSignature(
+    input: UpdateDirectorSignatureInput,
+  ): Promise<{ directorSignatureDataUrl: string | null }>;
 }

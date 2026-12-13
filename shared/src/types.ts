@@ -203,6 +203,7 @@ export interface RoomScoreReportData {
 }
 
 export const SCHOOL_LOGO_MAX_DATA_URL_LENGTH = 45_000;
+export const SIGNATURE_MAX_DATA_URL_LENGTH = 45_000;
 export const DEFAULT_DIRECTOR_TITLE = 'ผู้อำนวยการโรงเรียน';
 
 export interface SchoolProfile {
@@ -210,6 +211,18 @@ export interface SchoolProfile {
   logoDataUrl: string | null;
   directorName: string;
   directorTitle: string;
+}
+
+export interface TeacherSignatureEntry {
+  teacherId: string;
+  fullName: string;
+  status: AccountStatus;
+  signatureDataUrl: string | null;
+}
+
+export interface SignatureDirectory {
+  directorSignatureDataUrl: string | null;
+  teachers: TeacherSignatureEntry[];
 }
 
 export type ApiErrorCode =
@@ -259,6 +272,29 @@ export function validateSchoolLogoDataUrl(
     throw new ApiError(
       'VALIDATION_ERROR',
       'ขนาดไฟล์โลโก้ใหญ่เกินกว่าที่ Google Sheets รองรับ กรุณาใช้รูปที่เล็กลง',
+    );
+  }
+  return trimmed;
+}
+
+/** Validates an optional Electronic Signature Data URL across GAS and in-memory clients. */
+export function validateSignatureDataUrl(
+  signatureDataUrl: string | null,
+): string | null {
+  if (signatureDataUrl === null || signatureDataUrl.trim() === '') {
+    return null;
+  }
+  const trimmed = signatureDataUrl.trim();
+  if (!/^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,/i.test(trimmed)) {
+    throw new ApiError(
+      'VALIDATION_ERROR',
+      'รูปแบบไฟล์ลายเซ็นไม่ถูกต้อง (รองรับ PNG, JPG, WebP, GIF, SVG)',
+    );
+  }
+  if (trimmed.length >= SIGNATURE_MAX_DATA_URL_LENGTH) {
+    throw new ApiError(
+      'VALIDATION_ERROR',
+      'ขนาดไฟล์ลายเซ็นใหญ่เกินกว่าที่ Google Sheets รองรับ กรุณาใช้รูปที่เล็กลงหรือวาดใหม่',
     );
   }
   return trimmed;

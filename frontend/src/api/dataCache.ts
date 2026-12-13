@@ -36,6 +36,7 @@ export const cacheKeys = {
     gradeLevel: string,
     room: string,
   ) => `${token}::roomReport::${termId}::${gradeLevel}::${room}`,
+  signatures: (token: string) => `${token}::signatures`,
 };
 
 export function peekCached<T>(api: ApiClient, key: string): T | undefined {
@@ -123,7 +124,7 @@ export function createCachingApiClient(base: ApiClient): ApiClient {
 
     async createTeacher(input) {
       const result = await base.createTeacher(input);
-      invalidateCachePrefixes(cachedApi, input.token, ['teachers']);
+      invalidateCachePrefixes(cachedApi, input.token, ['teachers', 'signatures']);
       return result;
     },
 
@@ -133,6 +134,7 @@ export function createCachingApiClient(base: ApiClient): ApiClient {
         'teachers',
         'dashboard',
         'roomReport',
+        'signatures',
       ]);
       return result;
     },
@@ -143,7 +145,7 @@ export function createCachingApiClient(base: ApiClient): ApiClient {
 
     async bulkImportTeachers(input) {
       const result = await base.bulkImportTeachers(input);
-      invalidateCachePrefixes(cachedApi, input.token, ['teachers']);
+      invalidateCachePrefixes(cachedApi, input.token, ['teachers', 'signatures']);
       return result;
     },
 
@@ -341,6 +343,30 @@ export function createCachingApiClient(base: ApiClient): ApiClient {
 
     updateSchoolProfile(input) {
       return base.updateSchoolProfile(input);
+    },
+
+    getSignatureDirectory(token) {
+      return deduplicatedFetch(cachedApi, cacheKeys.signatures(token), () =>
+        base.getSignatureDirectory(token),
+      );
+    },
+
+    async updateMySignature(input) {
+      const result = await base.updateMySignature(input);
+      invalidateCachePrefixes(cachedApi, input.token, ['signatures']);
+      return result;
+    },
+
+    async updateTeacherSignature(input) {
+      const result = await base.updateTeacherSignature(input);
+      invalidateCachePrefixes(cachedApi, input.token, ['signatures']);
+      return result;
+    },
+
+    async updateDirectorSignature(input) {
+      const result = await base.updateDirectorSignature(input);
+      invalidateCachePrefixes(cachedApi, input.token, ['signatures']);
+      return result;
     },
   };
 

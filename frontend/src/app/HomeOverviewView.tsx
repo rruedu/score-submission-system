@@ -14,6 +14,7 @@ import {
   ChartPieIcon,
   GridEditIcon,
   PrinterIcon,
+  SignatureIcon,
   StudentsIcon,
   UsersGearIcon,
 } from './Icons.js';
@@ -103,6 +104,13 @@ const TEACHER_SHORTCUTS = [
     description: 'พิมพ์ใบแจ้งผลคะแนนรายบุคคลรวมทุกรายวิชา (รายห้อง) หรือรายงานคะแนนรายวิชาที่สอน',
     accent: 'shortcut-icon-emerald',
     Icon: PrinterIcon,
+  },
+  {
+    section: 'signature' as const,
+    title: 'ตั้งค่าลายเซ็นของฉัน',
+    description: 'วาดหรืออัปโหลดลายเซ็นอิเล็กทรอนิกส์สำหรับลงนามในใบแจ้งผลคะแนนรายบุคคล',
+    accent: 'shortcut-icon-amber',
+    Icon: SignatureIcon,
   },
 ] as const;
 

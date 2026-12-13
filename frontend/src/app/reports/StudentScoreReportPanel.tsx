@@ -8,6 +8,7 @@ import {
   type RoomScoreReportAssignment,
   type RoomScoreReportData,
   type SchoolProfile,
+  type SignatureDirectory,
 } from '@shared/index.js';
 import { cacheKeys, peekCached } from '../../api/dataCache.js';
 import { showSuccessToast, withColdLoadingPopup } from '../../utils/popup.js';
@@ -27,7 +28,9 @@ const ADVISOR_STORAGE_PREFIX = 'score_system_room_advisors';
 const BLANK_SIGNATURE_LINE = '......................................................';
 
 interface StoredAdvisors {
+  advisor1TeacherId: string;
   advisor1: string;
+  advisor2TeacherId: string;
   advisor2: string;
 }
 
@@ -37,20 +40,43 @@ function getAdvisorStorageKey(termId: string, roomKey: string): string {
 
 function loadStoredAdvisors(termId: string, roomKey: string): StoredAdvisors {
   if (!termId || !roomKey) {
-    return { advisor1: '', advisor2: '' };
+    return {
+      advisor1TeacherId: '',
+      advisor1: '',
+      advisor2TeacherId: '',
+      advisor2: '',
+    };
   }
   try {
     const raw = window.localStorage.getItem(getAdvisorStorageKey(termId, roomKey));
     if (!raw) {
-      return { advisor1: '', advisor2: '' };
+      return {
+        advisor1TeacherId: '',
+        advisor1: '',
+        advisor2TeacherId: '',
+        advisor2: '',
+      };
     }
     const parsed = JSON.parse(raw) as Partial<StoredAdvisors>;
     return {
+      advisor1TeacherId:
+        typeof parsed.advisor1TeacherId === 'string'
+          ? parsed.advisor1TeacherId
+          : '',
       advisor1: typeof parsed.advisor1 === 'string' ? parsed.advisor1 : '',
+      advisor2TeacherId:
+        typeof parsed.advisor2TeacherId === 'string'
+          ? parsed.advisor2TeacherId
+          : '',
       advisor2: typeof parsed.advisor2 === 'string' ? parsed.advisor2 : '',
     };
   } catch {
-    return { advisor1: '', advisor2: '' };
+    return {
+      advisor1TeacherId: '',
+      advisor1: '',
+      advisor2TeacherId: '',
+      advisor2: '',
+    };
   }
 }
 
@@ -172,6 +198,10 @@ export function StudentScoreReportPanel({
         )
       : undefined;
 
+  const initialCachedSignatures = peekCached<SignatureDirectory>(
+    api,
+    cacheKeys.signatures(token),
+  );
   const [rooms, setRooms] = useState<RoomOption[]>(
     () => initialCachedRooms ?? [],
   );
@@ -179,12 +209,23 @@ export function StudentScoreReportPanel({
   const [report, setReport] = useState<RoomScoreReportData | null>(
     () => initialCachedReport ?? null,
   );
+  const [signatureDir, setSignatureDir] = useState<SignatureDirectory | null>(
+    () => initialCachedSignatures ?? null,
+  );
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const [selectedPeriodKeys, setSelectedPeriodKeys] = useState<
     GradingPeriodKey[]
   >(() => initialCachedReport?.visiblePeriodKeys ?? []);
+  const [showElectronicSignatures, setShowElectronicSignatures] =
+    useState(true);
+  const [advisor1TeacherId, setAdvisor1TeacherId] = useState(
+    () => loadStoredAdvisors(selectedTermId, initialRoomKey).advisor1TeacherId,
+  );
   const [advisor1, setAdvisor1] = useState(
     () => loadStoredAdvisors(selectedTermId, initialRoomKey).advisor1,
+  );
+  const [advisor2TeacherId, setAdvisor2TeacherId] = useState(
+    () => loadStoredAdvisors(selectedTermId, initialRoomKey).advisor2TeacherId,
   );
   const [advisor2, setAdvisor2] = useState(
     () => loadStoredAdvisors(selectedTermId, initialRoomKey).advisor2,
@@ -192,6 +233,19 @@ export function StudentScoreReportPanel({
   const [loading, setLoading] = useState(!initialCachedReport);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const loadSignatures = useCallback(async () => {
+    try {
+      const dir = await api.getSignatureDirectory(token);
+      setSignatureDir(dir);
+    } catch {
+      // Keep report printable even if signature directory is temporarily unavailable
+    }
+  }, [api, token]);
+
+  useEffect(() => {
+    void loadSignatures();
+  }, [loadSignatures]);
 
   useEffect(() => {
     if (termsError) {
@@ -201,18 +255,24 @@ export function StudentScoreReportPanel({
 
   useEffect(() => {
     const stored = loadStoredAdvisors(selectedTermId, selectedRoomKey);
+    setAdvisor1TeacherId(stored.advisor1TeacherId);
     setAdvisor1(stored.advisor1);
+    setAdvisor2TeacherId(stored.advisor2TeacherId);
     setAdvisor2(stored.advisor2);
   }, [selectedTermId, selectedRoomKey]);
 
-  const handleAdvisorChange = (slot: 1 | 2, value: string) => {
-    const next: StoredAdvisors =
-      slot === 1 ? { advisor1: value, advisor2 } : { advisor1, advisor2: value };
-    if (slot === 1) {
-      setAdvisor1(value);
-    } else {
-      setAdvisor2(value);
-    }
+  const persistAdvisors = (patch: Partial<StoredAdvisors>) => {
+    const next: StoredAdvisors = {
+      advisor1TeacherId,
+      advisor1,
+      advisor2TeacherId,
+      advisor2,
+      ...patch,
+    };
+    setAdvisor1TeacherId(next.advisor1TeacherId);
+    setAdvisor1(next.advisor1);
+    setAdvisor2TeacherId(next.advisor2TeacherId);
+    setAdvisor2(next.advisor2);
     saveStoredAdvisors(selectedTermId, selectedRoomKey, next);
   };
 
@@ -367,7 +427,7 @@ export function StudentScoreReportPanel({
   }, [loadReport]);
 
   const handleManualRefresh = async () => {
-    await reloadTerms();
+    await Promise.all([reloadTerms(), loadSignatures()]);
     await loadReport({ manual: true });
   };
 
@@ -414,6 +474,18 @@ export function StudentScoreReportPanel({
       targetStudents.length > 0,
   );
 
+  const activeTeacherOptions = useMemo(
+    () =>
+      (signatureDir?.teachers ?? []).filter((t) => t.status === 'active'),
+    [signatureDir],
+  );
+  const selectedAdvisor1Teacher = activeTeacherOptions.find(
+    (t) => t.teacherId === advisor1TeacherId,
+  );
+  const selectedAdvisor2Teacher = activeTeacherOptions.find(
+    (t) => t.teacherId === advisor2TeacherId,
+  );
+
   const printDateText = new Date().toLocaleDateString('th-TH', {
     year: 'numeric',
     month: 'long',
@@ -423,8 +495,23 @@ export function StudentScoreReportPanel({
     schoolProfile.directorName.trim() || BLANK_SIGNATURE_LINE;
   const directorDisplayTitle =
     schoolProfile.directorTitle.trim() || DEFAULT_DIRECTOR_TITLE;
-  const advisor1Display = advisor1.trim() || BLANK_SIGNATURE_LINE;
-  const advisor2Display = advisor2.trim() || BLANK_SIGNATURE_LINE;
+  const advisor1Display =
+    selectedAdvisor1Teacher?.fullName.trim() ||
+    advisor1.trim() ||
+    BLANK_SIGNATURE_LINE;
+  const advisor2Display =
+    selectedAdvisor2Teacher?.fullName.trim() ||
+    advisor2.trim() ||
+    BLANK_SIGNATURE_LINE;
+  const advisor1Signature = showElectronicSignatures
+    ? (selectedAdvisor1Teacher?.signatureDataUrl ?? null)
+    : null;
+  const advisor2Signature = showElectronicSignatures
+    ? (selectedAdvisor2Teacher?.signatureDataUrl ?? null)
+    : null;
+  const directorSignature = showElectronicSignatures
+    ? (signatureDir?.directorSignatureDataUrl ?? null)
+    : null;
 
   return (
     <div className="stack">
@@ -526,24 +613,100 @@ export function StudentScoreReportPanel({
         </div>
 
         <div className="grid-form" style={{ marginTop: '0.75rem' }}>
-          <label className="field">
-            <span>ชื่อครูที่ปรึกษา (คนที่ 1)</span>
+          <div className="stack" style={{ gap: '0.4rem' }}>
+            <label className="field">
+              <span>เลือกครูที่ปรึกษา (คนที่ 1)</span>
+              <select
+                value={advisor1TeacherId}
+                onChange={(e) =>
+                  persistAdvisors({ advisor1TeacherId: e.target.value })
+                }
+              >
+                <option value="">-- พิมพ์ชื่อเอง / เว้นว่าง --</option>
+                {activeTeacherOptions.map((t) => (
+                  <option key={t.teacherId} value={t.teacherId}>
+                    {t.fullName}
+                    {t.signatureDataUrl ? ' (มีลายเซ็น)' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {advisor1TeacherId ? (
+              !selectedAdvisor1Teacher?.signatureDataUrl && (
+                <p className="subtitle" style={{ margin: 0, fontSize: '0.84rem' }}>
+                  ครูท่านนี้ยังไม่ได้ตั้งค่าลายเซ็นอิเล็กทรอนิกส์ (ระบบจะเว้นว่างไว้เซ็นมือ)
+                </p>
+              )
+            ) : (
+              <label className="field">
+                <span>ชื่อครูที่ปรึกษา (คนที่ 1)</span>
+                <input
+                  type="text"
+                  placeholder="เว้นว่างได้หากต้องการเขียนมือ"
+                  value={advisor1}
+                  onChange={(e) => persistAdvisors({ advisor1: e.target.value })}
+                />
+              </label>
+            )}
+          </div>
+
+          <div className="stack" style={{ gap: '0.4rem' }}>
+            <label className="field">
+              <span>เลือกครูที่ปรึกษา (คนที่ 2)</span>
+              <select
+                value={advisor2TeacherId}
+                onChange={(e) =>
+                  persistAdvisors({ advisor2TeacherId: e.target.value })
+                }
+              >
+                <option value="">-- พิมพ์ชื่อเอง / เว้นว่าง --</option>
+                {activeTeacherOptions.map((t) => (
+                  <option key={t.teacherId} value={t.teacherId}>
+                    {t.fullName}
+                    {t.signatureDataUrl ? ' (มีลายเซ็น)' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {advisor2TeacherId ? (
+              !selectedAdvisor2Teacher?.signatureDataUrl && (
+                <p className="subtitle" style={{ margin: 0, fontSize: '0.84rem' }}>
+                  ครูท่านนี้ยังไม่ได้ตั้งค่าลายเซ็นอิเล็กทรอนิกส์ (ระบบจะเว้นว่างไว้เซ็นมือ)
+                </p>
+              )
+            ) : (
+              <label className="field">
+                <span>ชื่อครูที่ปรึกษา (คนที่ 2)</span>
+                <input
+                  type="text"
+                  placeholder="เว้นว่างได้หากต้องการเขียนมือ"
+                  value={advisor2}
+                  onChange={(e) => persistAdvisors({ advisor2: e.target.value })}
+                />
+              </label>
+            )}
+          </div>
+        </div>
+
+        <div
+          className="row-actions"
+          style={{ flexWrap: 'wrap', marginTop: '0.75rem', alignItems: 'center' }}
+        >
+          <label className="checkbox-field">
             <input
-              type="text"
-              placeholder="เว้นว่างได้หากต้องการเขียนมือ"
-              value={advisor1}
-              onChange={(e) => handleAdvisorChange(1, e.target.value)}
+              type="checkbox"
+              checked={showElectronicSignatures}
+              onChange={(e) => setShowElectronicSignatures(e.target.checked)}
             />
+            <span>แสดงลายเซ็นอิเล็กทรอนิกส์ (ครูที่ปรึกษาและผู้อำนวยการโรงเรียน)</span>
           </label>
-          <label className="field">
-            <span>ชื่อครูที่ปรึกษา (คนที่ 2)</span>
-            <input
-              type="text"
-              placeholder="เว้นว่างได้หากต้องการเขียนมือ"
-              value={advisor2}
-              onChange={(e) => handleAdvisorChange(2, e.target.value)}
-            />
-          </label>
+          {showElectronicSignatures &&
+            signatureDir &&
+            !signatureDir.directorSignatureDataUrl && (
+              <span className="subtitle" style={{ fontSize: '0.85rem' }}>
+                (ยังไม่ได้ตั้งค่าลายเซ็นผู้อำนวยการในหน้าตั้งค่าโรงเรียน)
+              </span>
+            )}
         </div>
 
         {report && visiblePeriodKeys.length > 0 && (
@@ -714,32 +877,61 @@ export function StudentScoreReportPanel({
                 aria-label="ส่วนลงนาม"
               >
                 <div className="signature-box">
-                  <div className="signature-line">
-                    ลงชื่อ {BLANK_SIGNATURE_LINE}
+                  <div className="signature-line-wrap">
+                    {advisor1Signature && (
+                      <img
+                        src={advisor1Signature}
+                        alt={`ลายเซ็น ${advisor1Display}`}
+                        className="signature-stamp-img"
+                      />
+                    )}
+                    <div className="signature-line">
+                      ลงชื่อ {BLANK_SIGNATURE_LINE}
+                    </div>
                   </div>
                   <div className="signature-name">({advisor1Display})</div>
                   <div className="signature-role">ครูที่ปรึกษา</div>
                 </div>
 
                 <div className="signature-box">
-                  <div className="signature-line">
-                    ลงชื่อ {BLANK_SIGNATURE_LINE}
+                  <div className="signature-line-wrap">
+                    {advisor2Signature && (
+                      <img
+                        src={advisor2Signature}
+                        alt={`ลายเซ็น ${advisor2Display}`}
+                        className="signature-stamp-img"
+                      />
+                    )}
+                    <div className="signature-line">
+                      ลงชื่อ {BLANK_SIGNATURE_LINE}
+                    </div>
                   </div>
                   <div className="signature-name">({advisor2Display})</div>
                   <div className="signature-role">ครูที่ปรึกษา</div>
                 </div>
 
                 <div className="signature-box">
-                  <div className="signature-line">
-                    ลงชื่อ {BLANK_SIGNATURE_LINE}
+                  <div className="signature-line-wrap">
+                    {directorSignature && (
+                      <img
+                        src={directorSignature}
+                        alt={`ลายเซ็น ${directorDisplayName}`}
+                        className="signature-stamp-img"
+                      />
+                    )}
+                    <div className="signature-line">
+                      ลงชื่อ {BLANK_SIGNATURE_LINE}
+                    </div>
                   </div>
                   <div className="signature-name">({directorDisplayName})</div>
                   <div className="signature-role">{directorDisplayTitle}</div>
                 </div>
 
                 <div className="signature-box">
-                  <div className="signature-line">
-                    ลงชื่อ {BLANK_SIGNATURE_LINE}
+                  <div className="signature-line-wrap">
+                    <div className="signature-line">
+                      ลงชื่อ {BLANK_SIGNATURE_LINE}
+                    </div>
                   </div>
                   <div className="signature-name">({BLANK_SIGNATURE_LINE})</div>
                   <div className="signature-role">ผู้ปกครองนักเรียน</div>

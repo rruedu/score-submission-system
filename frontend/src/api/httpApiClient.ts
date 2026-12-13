@@ -11,8 +11,10 @@ import {
   type RoomOption,
   type RoomScoreReportData,
   type SchoolProfile,
+  type SignatureDirectory,
   type StudentRecord,
   type TeacherAccountSummary,
+  type TeacherSignatureEntry,
   type TeachingAssignmentDetail,
   type TeachingAssignmentSummary,
 } from '@shared/index.js';
@@ -158,6 +160,26 @@ export function createHttpApiClient(
     },
     updateSchoolProfile(input) {
       return invoke<SchoolProfile>('updateSchoolProfile', { ...input });
+    },
+
+    getSignatureDirectory(token) {
+      return invoke<SignatureDirectory>('getSignatureDirectory', { token });
+    },
+    updateMySignature(input) {
+      return invoke<{ signatureDataUrl: string | null }>('updateMySignature', {
+        ...input,
+      });
+    },
+    updateTeacherSignature(input) {
+      return invoke<TeacherSignatureEntry>('updateTeacherSignature', {
+        ...input,
+      });
+    },
+    updateDirectorSignature(input) {
+      return invoke<{ directorSignatureDataUrl: string | null }>(
+        'updateDirectorSignature',
+        { ...input },
+      );
     },
   };
 }

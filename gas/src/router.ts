@@ -315,6 +315,46 @@ export function handleAction(
           }),
         };
 
+      case 'getSignatureDirectory':
+        return {
+          ok: true,
+          data: backend.getSignatureDirectory(requireString(payload, 'token')),
+        };
+      case 'updateMySignature':
+        return {
+          ok: true,
+          data: backend.updateMySignature({
+            token: requireString(payload, 'token'),
+            signatureDataUrl:
+              typeof payload.signatureDataUrl === 'string'
+                ? payload.signatureDataUrl
+                : null,
+          }),
+        };
+      case 'updateTeacherSignature':
+        return {
+          ok: true,
+          data: backend.updateTeacherSignature({
+            token: requireString(payload, 'token'),
+            teacherId: requireString(payload, 'teacherId'),
+            signatureDataUrl:
+              typeof payload.signatureDataUrl === 'string'
+                ? payload.signatureDataUrl
+                : null,
+          }),
+        };
+      case 'updateDirectorSignature':
+        return {
+          ok: true,
+          data: backend.updateDirectorSignature({
+            token: requireString(payload, 'token'),
+            signatureDataUrl:
+              typeof payload.signatureDataUrl === 'string'
+                ? payload.signatureDataUrl
+                : null,
+          }),
+        };
+
       default:
         throw new ApiError('NOT_FOUND', `Unknown action: ${envelope.action}`);
     }

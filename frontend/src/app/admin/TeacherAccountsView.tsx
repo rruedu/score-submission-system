@@ -4,6 +4,7 @@ import {
   type AccountStatus,
   type ApiClient,
   type BulkTeacherRowInput,
+  type SignatureDirectory,
   type TeacherAccountSummary,
 } from '@shared/index.js';
 import { cacheKeys, peekCached } from '../../api/dataCache.js';
@@ -19,6 +20,7 @@ import {
 import { parseSpreadsheetFile } from '../../utils/spreadsheet.js';
 import { DownloadIcon } from '../Icons.js';
 import { RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
+import { SignaturePadEditor } from '../SignaturePadEditor.js';
 import { getErrorMessage } from '../errors.js';
 
 interface TeacherAccountsViewProps {
@@ -40,9 +42,22 @@ export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
     api,
     cacheKeys.teachers(token),
   );
+  const initialCachedSignatures = peekCached<SignatureDirectory>(
+    api,
+    cacheKeys.signatures(token),
+  );
   const [teachers, setTeachers] = useState<TeacherAccountSummary[]>(
     () => initialCached ?? [],
   );
+  const [signaturesByTeacherId, setSignaturesByTeacherId] = useState<
+    Record<string, string | null>
+  >(() => {
+    const map: Record<string, string | null> = {};
+    for (const item of initialCachedSignatures?.teachers ?? []) {
+      map[item.teacherId] = item.signatureDataUrl;
+    }
+    return map;
+  });
   const [loading, setLoading] = useState(!initialCached);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -56,6 +71,10 @@ export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
   const [editFullName, setEditFullName] = useState('');
   const [resettingId, setResettingId] = useState<string | null>(null);
   const [resetPasswordValue, setResetPasswordValue] = useState('');
+  const [signingTeacherId, setSigningTeacherId] = useState<string | null>(null);
+  const [draftSignatureDataUrl, setDraftSignatureDataUrl] = useState<
+    string | null
+  >(null);
 
   const [previewRows, setPreviewRows] = useState<ParsedTeacherPreviewRow[]>([]);
 
@@ -75,12 +94,21 @@ export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
       }
       setErrorMessage(null);
       try {
-        const list = await withColdLoadingPopup(
+        const [list, sigDir] = await withColdLoadingPopup(
           !cached || Boolean(options?.manual),
           options?.manual ? 'กำลังรีเฟรชข้อมูลครู...' : 'กำลังโหลดข้อมูลครู...',
-          () => api.listTeachers(token),
+          () =>
+            Promise.all([
+              api.listTeachers(token),
+              api.getSignatureDirectory(token),
+            ]),
         );
         setTeachers(list);
+        const nextMap: Record<string, string | null> = {};
+        for (const item of sigDir.teachers) {
+          nextMap[item.teacherId] = item.signatureDataUrl;
+        }
+        setSignaturesByTeacherId(nextMap);
         if (options?.manual) {
           showSuccessToast('อัปเดตข้อมูลครูล่าสุดแล้ว');
         }
@@ -191,6 +219,33 @@ export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
     if (ok) {
       setResettingId(null);
       setResetPasswordValue('');
+    }
+  };
+
+  const handleSaveTeacherSignature = async (teacherId: string) => {
+    setErrorMessage(null);
+    setStatusMessage(null);
+    const updated = await runWithPopup({
+      loadingTitle: 'กำลังบันทึกลายเซ็นครู...',
+      successTitle: draftSignatureDataUrl
+        ? 'บันทึกลายเซ็นครูเรียบร้อยแล้ว'
+        : 'ลบลายเซ็นครูเรียบร้อยแล้ว',
+      errorFallback: 'บันทึกลายเซ็นครูไม่สำเร็จ',
+      onError: setErrorMessage,
+      onSuccess: setStatusMessage,
+      task: () =>
+        api.updateTeacherSignature({
+          token,
+          teacherId,
+          signatureDataUrl: draftSignatureDataUrl,
+        }),
+    });
+    if (updated) {
+      setSignaturesByTeacherId((prev) => ({
+        ...prev,
+        [teacherId]: updated.signatureDataUrl,
+      }));
+      setSigningTeacherId(null);
     }
   };
 
@@ -426,11 +481,14 @@ export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
                 <th>ชื่อผู้ใช้</th>
                 <th>ชื่อ-นามสกุล</th>
                 <th>สถานะ</th>
+                <th>ลายเซ็น</th>
                 <th>จัดการ</th>
               </tr>
             </thead>
             <tbody>
-              {teachers.map((teacher) => (
+              {teachers.map((teacher) => {
+                const teacherSig = signaturesByTeacherId[teacher.id] ?? null;
+                return (
                 <tr key={teacher.id}>
                   <td>{teacher.username}</td>
                   <td>
@@ -473,6 +531,15 @@ export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
                     </span>
                   </td>
                   <td>
+                    <span
+                      className={
+                        teacherSig ? 'badge badge-success' : 'badge badge-muted'
+                      }
+                    >
+                      {teacherSig ? 'มีลายเซ็น' : 'ยังไม่มี'}
+                    </span>
+                  </td>
+                  <td>
                     <div className="row-actions">
                       <button
                         type="button"
@@ -483,6 +550,20 @@ export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
                         }}
                       >
                         แก้ไขชื่อ
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          if (signingTeacherId === teacher.id) {
+                            setSigningTeacherId(null);
+                          } else {
+                            setSigningTeacherId(teacher.id);
+                            setDraftSignatureDataUrl(teacherSig);
+                          }
+                        }}
+                      >
+                        จัดการลายเซ็น
                       </button>
                       <button
                         type="button"
@@ -522,9 +603,38 @@ export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
                         </button>
                       </div>
                     )}
+                    {signingTeacherId === teacher.id && (
+                      <div className="stack" style={{ marginTop: '0.75rem' }}>
+                        <SignaturePadEditor
+                          value={draftSignatureDataUrl}
+                          onChange={setDraftSignatureDataUrl}
+                          title={`ลายเซ็นของ ${teacher.fullName}`}
+                          uploadLabel={`อัปโหลดรูปลายเซ็นของ ${teacher.fullName}`}
+                        />
+                        <div className="row-actions">
+                          <button
+                            type="button"
+                            className="btn-primary"
+                            onClick={() =>
+                              void handleSaveTeacherSignature(teacher.id)
+                            }
+                          >
+                            บันทึกลายเซ็น
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={() => setSigningTeacherId(null)}
+                          >
+                            ยกเลิก
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         )}
