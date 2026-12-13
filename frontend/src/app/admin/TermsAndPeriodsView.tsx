@@ -1,19 +1,13 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import {
   GRADING_PERIOD_LABELS,
-  type AcademicTerm,
   type ApiClient,
   type GradingPeriodKey,
   type GradingPeriodStatus,
 } from '@shared/index.js';
-import { cacheKeys, peekCached } from '../../api/dataCache.js';
-import {
-  runWithPopup,
-  showSuccessToast,
-  withColdLoadingPopup,
-} from '../../utils/popup.js';
+import { runWithPopup } from '../../utils/popup.js';
 import { RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
-import { getErrorMessage } from '../errors.js';
+import { useCachedQuery } from '../useCachedQuery.js';
 
 interface TermsAndPeriodsViewProps {
   api: ApiClient;
@@ -21,54 +15,27 @@ interface TermsAndPeriodsViewProps {
 }
 
 export function TermsAndPeriodsView({ api, token }: TermsAndPeriodsViewProps) {
-  const initialCached = peekCached<AcademicTerm[]>(api, cacheKeys.terms(token));
-  const [terms, setTerms] = useState<AcademicTerm[]>(() => initialCached ?? []);
-  const [loading, setLoading] = useState(!initialCached);
-  const [refreshing, setRefreshing] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const {
+    data: cachedTerms,
+    setData: setCachedTerms,
+    loading,
+    refreshing,
+    error: queryError,
+    reload: loadTerms,
+  } = useCachedQuery(api, 'listTerms', [token], {
+    loadingTitle: 'กำลังโหลดข้อมูลภาคเรียน...',
+    refreshTitle: 'กำลังรีเฟรชข้อมูลภาคเรียน...',
+    refreshSuccessToast: 'อัปเดตข้อมูลภาคเรียนล่าสุดแล้ว',
+    errorFallback: 'โหลดข้อมูลภาคเรียนไม่สำเร็จ',
+  });
+  const terms = cachedTerms ?? [];
+  const [actionError, setErrorMessage] = useState<string | null>(null);
+  const errorMessage = actionError ?? queryError;
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const [academicYear, setAcademicYear] = useState('');
   const [termNumber, setTermNumber] = useState('');
   const [activateOnCreate, setActivateOnCreate] = useState(true);
-
-  const loadTerms = useCallback(
-    async (options?: { manual?: boolean }) => {
-      const cached = peekCached<AcademicTerm[]>(api, cacheKeys.terms(token));
-      if (cached && !options?.manual) {
-        setTerms(cached);
-        setLoading(false);
-        setRefreshing(true);
-      } else {
-        setLoading(!cached);
-        setRefreshing(Boolean(cached));
-      }
-      setErrorMessage(null);
-      try {
-        const list = await withColdLoadingPopup(
-          !cached || Boolean(options?.manual),
-          options?.manual
-            ? 'กำลังรีเฟรชข้อมูลภาคเรียน...'
-            : 'กำลังโหลดข้อมูลภาคเรียน...',
-          () => api.listTerms(token),
-        );
-        setTerms(list);
-        if (options?.manual) {
-          showSuccessToast('อัปเดตข้อมูลภาคเรียนล่าสุดแล้ว');
-        }
-      } catch (error) {
-        setErrorMessage(getErrorMessage(error, 'โหลดข้อมูลภาคเรียนไม่สำเร็จ'));
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    },
-    [api, token],
-  );
-
-  useEffect(() => {
-    void loadTerms();
-  }, [loadTerms]);
 
   const handleCreateTerm = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -135,7 +102,9 @@ export function TermsAndPeriodsView({ api, token }: TermsAndPeriodsViewProps) {
         }),
     });
     if (updated) {
-      setTerms((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+      setCachedTerms((prev) =>
+        (prev ?? []).map((t) => (t.id === updated.id ? updated : t)),
+      );
     }
   };
 

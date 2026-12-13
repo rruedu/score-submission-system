@@ -3,9 +3,7 @@ import {
   DEFAULT_DIRECTOR_TITLE,
   type ApiClient,
   type SchoolProfile,
-  type SignatureDirectory,
 } from '@shared/index.js';
-import { cacheKeys, peekCached } from '../../api/dataCache.js';
 import { resizeLogoImageToDataUrl } from '../../utils/imageResize.js';
 import {
   runWithPopup,
@@ -13,6 +11,7 @@ import {
 } from '../../utils/popup.js';
 import { SignaturePadEditor } from '../SignaturePadEditor.js';
 import { getErrorMessage } from '../errors.js';
+import { useCachedQuery } from '../useCachedQuery.js';
 
 interface SchoolSettingsViewProps {
   api: ApiClient;
@@ -27,10 +26,6 @@ export function SchoolSettingsView({
   schoolProfile,
   onProfileUpdated,
 }: SchoolSettingsViewProps) {
-  const cachedSigDir = peekCached<SignatureDirectory>(
-    api,
-    cacheKeys.signatures(token),
-  );
   const [schoolName, setSchoolName] = useState(schoolProfile.schoolName);
   const [logoDataUrl, setLogoDataUrl] = useState<string | null>(
     schoolProfile.logoDataUrl,
@@ -41,11 +36,20 @@ export function SchoolSettingsView({
   );
   const [directorSignatureDataUrl, setDirectorSignatureDataUrl] = useState<
     string | null
-  >(() => cachedSigDir?.directorSignatureDataUrl ?? null);
+  >(null);
   const [savedDirectorSignature, setSavedDirectorSignature] = useState<
     string | null
-  >(() => cachedSigDir?.directorSignatureDataUrl ?? null);
+  >(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useCachedQuery(api, 'getSignatureDirectory', [token], {
+    silent: true,
+    errorFallback: 'โหลดลายเซ็นผู้อำนวยการไม่สำเร็จ',
+    onData: (dir) => {
+      setDirectorSignatureDataUrl(dir.directorSignatureDataUrl);
+      setSavedDirectorSignature(dir.directorSignatureDataUrl);
+    },
+  });
 
   useEffect(() => {
     setSchoolName(schoolProfile.schoolName);
@@ -53,24 +57,6 @@ export function SchoolSettingsView({
     setDirectorName(schoolProfile.directorName);
     setDirectorTitle(schoolProfile.directorTitle || DEFAULT_DIRECTOR_TITLE);
   }, [schoolProfile]);
-
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .getSignatureDirectory(token)
-      .then((dir) => {
-        if (!cancelled) {
-          setDirectorSignatureDataUrl(dir.directorSignatureDataUrl);
-          setSavedDirectorSignature(dir.directorSignatureDataUrl);
-        }
-      })
-      .catch(() => {
-        // Keep current director signature state if directory is temporarily unreachable
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [api, token]);
 
   const handleLogoUpload = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];

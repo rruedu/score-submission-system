@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   DEFAULT_DIRECTOR_TITLE,
   GRADING_PERIOD_LABELS,
@@ -6,17 +6,13 @@ import {
   type GradingPeriodKey,
   type RoomOption,
   type RoomScoreReportAssignment,
-  type RoomScoreReportData,
   type SchoolProfile,
-  type SignatureDirectory,
 } from '@shared/index.js';
-import { cacheKeys, peekCached } from '../../api/dataCache.js';
-import { showSuccessToast, withColdLoadingPopup } from '../../utils/popup.js';
 import { sumVisibleScores } from '../../utils/scoreSummary.js';
 import { LoadingCard, RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
-import { getErrorMessage } from '../errors.js';
 import { SchoolBrandBlock } from '../SchoolBrandHeader.js';
 import { useAcademicTerms } from '../useAcademicTerms.js';
+import { useCachedQuery } from '../useCachedQuery.js';
 
 interface StudentScoreReportPanelProps {
   api: ApiClient;
@@ -178,80 +174,100 @@ export function StudentScoreReportPanel({
     reloadTerms,
   } = useAcademicTerms(api, token);
 
-  const initialCachedRooms = selectedTermId
-    ? peekCached<RoomOption[]>(api, cacheKeys.rooms(token, selectedTermId))
-    : undefined;
-  const initialRoomKey = initialCachedRooms?.[0]
-    ? `${initialCachedRooms[0].gradeLevel}::${initialCachedRooms[0].room}`
-    : '';
-  const initialParsedRoom = parseRoomKey(initialRoomKey);
-  const initialCachedReport =
-    selectedTermId && initialParsedRoom
-      ? peekCached<RoomScoreReportData>(
-          api,
-          cacheKeys.roomScoreReport(
-            token,
-            selectedTermId,
-            initialParsedRoom.gradeLevel,
-            initialParsedRoom.room,
-          ),
-        )
-      : undefined;
-
-  const initialCachedSignatures = peekCached<SignatureDirectory>(
-    api,
-    cacheKeys.signatures(token),
-  );
-  const [rooms, setRooms] = useState<RoomOption[]>(
-    () => initialCachedRooms ?? [],
-  );
-  const [selectedRoomKey, setSelectedRoomKey] = useState(initialRoomKey);
-  const [report, setReport] = useState<RoomScoreReportData | null>(
-    () => initialCachedReport ?? null,
-  );
-  const [signatureDir, setSignatureDir] = useState<SignatureDirectory | null>(
-    () => initialCachedSignatures ?? null,
-  );
+  const [selectedRoomKey, setSelectedRoomKey] = useState('');
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const [selectedPeriodKeys, setSelectedPeriodKeys] = useState<
     GradingPeriodKey[]
-  >(() => initialCachedReport?.visiblePeriodKeys ?? []);
+  >([]);
   const [showElectronicSignatures, setShowElectronicSignatures] =
     useState(true);
-  const [advisor1TeacherId, setAdvisor1TeacherId] = useState(
-    () => loadStoredAdvisors(selectedTermId, initialRoomKey).advisor1TeacherId,
-  );
-  const [advisor1, setAdvisor1] = useState(
-    () => loadStoredAdvisors(selectedTermId, initialRoomKey).advisor1,
-  );
-  const [advisor2TeacherId, setAdvisor2TeacherId] = useState(
-    () => loadStoredAdvisors(selectedTermId, initialRoomKey).advisor2TeacherId,
-  );
-  const [advisor2, setAdvisor2] = useState(
-    () => loadStoredAdvisors(selectedTermId, initialRoomKey).advisor2,
-  );
-  const [loading, setLoading] = useState(!initialCachedReport);
-  const [refreshing, setRefreshing] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [advisor1TeacherId, setAdvisor1TeacherId] = useState('');
+  const [advisor1, setAdvisor1] = useState('');
+  const [advisor2TeacherId, setAdvisor2TeacherId] = useState('');
+  const [advisor2, setAdvisor2] = useState('');
 
-  const loadSignatures = useCallback(async () => {
-    try {
-      const dir = await api.getSignatureDirectory(token);
-      setSignatureDir(dir);
-    } catch {
-      // Keep report printable even if signature directory is temporarily unavailable
+  const signaturesQuery = useCachedQuery(api, 'getSignatureDirectory', [token], {
+    silent: true,
+    errorFallback: 'โหลดลายเซ็นอิเล็กทรอนิกส์ไม่สำเร็จ',
+  });
+  const signatureDir = signaturesQuery.data ?? null;
+
+  const reconcileRoomSelection = (list: RoomOption[]) => {
+    if (list.length === 0) {
+      setSelectedRoomKey('');
+      return;
     }
-  }, [api, token]);
+    setSelectedRoomKey((prev) =>
+      prev && list.some((r) => `${r.gradeLevel}::${r.room}` === prev)
+        ? prev
+        : `${list[0]!.gradeLevel}::${list[0]!.room}`,
+    );
+  };
+
+  const roomsQuery = useCachedQuery(
+    api,
+    'listAvailableRooms',
+    !termsLoading && selectedTermId ? [token, selectedTermId] : null,
+    {
+      loadingTitle: 'กำลังโหลดรายการห้องเรียน...',
+      errorFallback: 'โหลดรายการห้องเรียนไม่สำเร็จ',
+      onData: reconcileRoomSelection,
+    },
+  );
+  const rooms = roomsQuery.data ?? [];
 
   useEffect(() => {
-    void loadSignatures();
-  }, [loadSignatures]);
-
-  useEffect(() => {
-    if (termsError) {
-      setErrorMessage(termsError);
+    if (!termsLoading && !selectedTermId) {
+      setSelectedRoomKey('');
     }
-  }, [termsError]);
+  }, [termsLoading, selectedTermId]);
+
+  const parsedRoom = useMemo(
+    () => parseRoomKey(selectedRoomKey),
+    [selectedRoomKey],
+  );
+
+  const reportQuery = useCachedQuery(
+    api,
+    'getRoomScoreReport',
+    selectedTermId && parsedRoom
+      ? [
+          {
+            token,
+            termId: selectedTermId,
+            gradeLevel: parsedRoom.gradeLevel,
+            room: parsedRoom.room,
+          },
+        ]
+      : null,
+    {
+      loadingTitle: 'กำลังโหลดใบแจ้งผลคะแนนทั้งห้อง...',
+      refreshTitle: 'กำลังรีเฟรชใบแจ้งผลคะแนน...',
+      refreshSuccessToast: 'อัปเดตใบแจ้งผลคะแนนล่าสุดแล้ว',
+      errorFallback: 'โหลดใบแจ้งผลคะแนนไม่สำเร็จ',
+      onData: (nextReport, { source, manual }) => {
+        setSelectedPeriodKeys((prev) => {
+          if (source === 'cache' || manual) {
+            const valid = prev.filter((k) =>
+              nextReport.visiblePeriodKeys.includes(k),
+            );
+            return valid.length > 0 ? valid : nextReport.visiblePeriodKeys;
+          }
+          return nextReport.visiblePeriodKeys;
+        });
+        setSelectedStudentId((prev) =>
+          prev && nextReport.students.some((s) => s.studentId === prev)
+            ? prev
+            : '',
+        );
+      },
+    },
+  );
+
+  const report = reportQuery.data ?? null;
+  const loading = roomsQuery.loading || reportQuery.loading;
+  const refreshing = roomsQuery.refreshing || reportQuery.refreshing;
+  const errorMessage = reportQuery.error ?? roomsQuery.error ?? termsError;
 
   useEffect(() => {
     const stored = loadStoredAdvisors(selectedTermId, selectedRoomKey);
@@ -276,159 +292,9 @@ export function StudentScoreReportPanel({
     saveStoredAdvisors(selectedTermId, selectedRoomKey, next);
   };
 
-  useEffect(() => {
-    if (termsLoading) {
-      return;
-    }
-    if (!selectedTermId) {
-      setRooms([]);
-      setSelectedRoomKey('');
-      setReport(null);
-      setLoading(false);
-      return;
-    }
-
-    let cancelled = false;
-    const cachedRooms = peekCached<RoomOption[]>(
-      api,
-      cacheKeys.rooms(token, selectedTermId),
-    );
-    if (cachedRooms) {
-      setRooms(cachedRooms);
-      if (cachedRooms.length === 0) {
-        setSelectedRoomKey('');
-        setReport(null);
-        setLoading(false);
-      } else {
-        setSelectedRoomKey((prev) =>
-          prev && cachedRooms.some((r) => `${r.gradeLevel}::${r.room}` === prev)
-            ? prev
-            : `${cachedRooms[0]!.gradeLevel}::${cachedRooms[0]!.room}`,
-        );
-      }
-    } else {
-      setLoading(true);
-    }
-
-    withColdLoadingPopup(
-      !cachedRooms,
-      'กำลังโหลดรายการห้องเรียน...',
-      () => api.listAvailableRooms(token, selectedTermId),
-    )
-      .then((list) => {
-        if (cancelled) {
-          return;
-        }
-        setRooms(list);
-        if (list.length === 0) {
-          setSelectedRoomKey('');
-          setReport(null);
-          setLoading(false);
-          return;
-        }
-        setSelectedRoomKey((prev) =>
-          prev && list.some((r) => `${r.gradeLevel}::${r.room}` === prev)
-            ? prev
-            : `${list[0]!.gradeLevel}::${list[0]!.room}`,
-        );
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setErrorMessage(getErrorMessage(error, 'โหลดรายการห้องเรียนไม่สำเร็จ'));
-          setLoading(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [api, token, selectedTermId, termsLoading]);
-
-  const loadReport = useCallback(
-    async (options?: { manual?: boolean }) => {
-      const parsed = parseRoomKey(selectedRoomKey);
-      if (!selectedTermId || !parsed) {
-        setLoading(false);
-        setRefreshing(false);
-        return;
-      }
-
-      const cached = peekCached<RoomScoreReportData>(
-        api,
-        cacheKeys.roomScoreReport(
-          token,
-          selectedTermId,
-          parsed.gradeLevel,
-          parsed.room,
-        ),
-      );
-
-      if (cached && !options?.manual) {
-        setReport(cached);
-        setSelectedPeriodKeys((prev) => {
-          const valid = prev.filter((k) => cached.visiblePeriodKeys.includes(k));
-          return valid.length > 0 ? valid : cached.visiblePeriodKeys;
-        });
-        setSelectedStudentId((prev) =>
-          prev && cached.students.some((s) => s.studentId === prev) ? prev : '',
-        );
-        setLoading(false);
-        setRefreshing(true);
-      } else {
-        setLoading(!cached);
-        setRefreshing(Boolean(cached));
-      }
-
-      setErrorMessage(null);
-      try {
-        const nextReport = await withColdLoadingPopup(
-          !cached || Boolean(options?.manual),
-          options?.manual
-            ? 'กำลังรีเฟรชใบแจ้งผลคะแนน...'
-            : 'กำลังโหลดใบแจ้งผลคะแนนทั้งห้อง...',
-          () =>
-            api.getRoomScoreReport({
-              token,
-              termId: selectedTermId,
-              gradeLevel: parsed.gradeLevel,
-              room: parsed.room,
-            }),
-        );
-        setReport(nextReport);
-        setSelectedPeriodKeys((prev) => {
-          if (options?.manual) {
-            const valid = prev.filter((k) =>
-              nextReport.visiblePeriodKeys.includes(k),
-            );
-            return valid.length > 0 ? valid : nextReport.visiblePeriodKeys;
-          }
-          return nextReport.visiblePeriodKeys;
-        });
-        setSelectedStudentId((prev) =>
-          prev && nextReport.students.some((s) => s.studentId === prev)
-            ? prev
-            : '',
-        );
-        if (options?.manual) {
-          showSuccessToast('อัปเดตใบแจ้งผลคะแนนล่าสุดแล้ว');
-        }
-      } catch (error) {
-        setErrorMessage(getErrorMessage(error, 'โหลดใบแจ้งผลคะแนนไม่สำเร็จ'));
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    },
-    [api, token, selectedTermId, selectedRoomKey],
-  );
-
-  useEffect(() => {
-    void loadReport();
-  }, [loadReport]);
-
   const handleManualRefresh = async () => {
-    await Promise.all([reloadTerms(), loadSignatures()]);
-    await loadReport({ manual: true });
+    await Promise.all([reloadTerms(), signaturesQuery.reload()]);
+    await reportQuery.reload({ manual: true });
   };
 
   const togglePeriod = (periodKey: GradingPeriodKey) => {

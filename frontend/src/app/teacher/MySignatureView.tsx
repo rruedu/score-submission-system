@@ -1,18 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
-import type {
-  ApiClient,
-  AuthenticatedAccount,
-  SignatureDirectory,
-} from '@shared/index.js';
-import { cacheKeys, peekCached } from '../../api/dataCache.js';
-import {
-  runWithPopup,
-  showSuccessToast,
-  withColdLoadingPopup,
-} from '../../utils/popup.js';
+import { useState } from 'react';
+import type { ApiClient, AuthenticatedAccount } from '@shared/index.js';
+import { runWithPopup } from '../../utils/popup.js';
 import { LoadingCard, RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
 import { SignaturePadEditor } from '../SignaturePadEditor.js';
-import { getErrorMessage } from '../errors.js';
+import { useCachedQuery } from '../useCachedQuery.js';
 
 interface MySignatureViewProps {
   api: ApiClient;
@@ -25,70 +16,27 @@ export function MySignatureView({
   token,
   account,
 }: MySignatureViewProps) {
-  const cachedDir = peekCached<SignatureDirectory>(
-    api,
-    cacheKeys.signatures(token),
-  );
-  const initialSig =
-    cachedDir?.teachers.find((t) => t.teacherId === account.id)
-      ?.signatureDataUrl ?? null;
+  const [signatureDataUrl, setSignatureDataUrl] = useState<string | null>(null);
+  const [savedSignature, setSavedSignature] = useState<string | null>(null);
+  const [actionError, setErrorMessage] = useState<string | null>(null);
 
-  const [signatureDataUrl, setSignatureDataUrl] = useState<string | null>(
-    initialSig,
-  );
-  const [savedSignature, setSavedSignature] = useState<string | null>(
-    initialSig,
-  );
-  const [loading, setLoading] = useState(!cachedDir);
-  const [refreshing, setRefreshing] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  const loadSignature = useCallback(
-    async (options?: { manual?: boolean }) => {
-      const cached = peekCached<SignatureDirectory>(
-        api,
-        cacheKeys.signatures(token),
-      );
-      if (cached && !options?.manual) {
-        const mine =
-          cached.teachers.find((t) => t.teacherId === account.id)
-            ?.signatureDataUrl ?? null;
-        setSignatureDataUrl(mine);
-        setSavedSignature(mine);
-        setLoading(false);
-        setRefreshing(true);
-      } else {
-        setLoading(!cached);
-        setRefreshing(Boolean(cached));
-      }
-      setErrorMessage(null);
-      try {
-        const dir = await withColdLoadingPopup(
-          !cached || Boolean(options?.manual),
-          'กำลังโหลดข้อมูลลายเซ็น...',
-          () => api.getSignatureDirectory(token),
-        );
-        const mine =
-          dir.teachers.find((t) => t.teacherId === account.id)
-            ?.signatureDataUrl ?? null;
-        setSignatureDataUrl(mine);
-        setSavedSignature(mine);
-        if (options?.manual) {
-          showSuccessToast('อัปเดตข้อมูลลายเซ็นล่าสุดแล้ว');
-        }
-      } catch (error) {
-        setErrorMessage(getErrorMessage(error, 'โหลดลายเซ็นไม่สำเร็จ'));
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
+  const signatureQuery = useCachedQuery(api, 'getSignatureDirectory', [token], {
+    loadingTitle: 'กำลังโหลดข้อมูลลายเซ็น...',
+    refreshSuccessToast: 'อัปเดตข้อมูลลายเซ็นล่าสุดแล้ว',
+    errorFallback: 'โหลดลายเซ็นไม่สำเร็จ',
+    onData: (dir) => {
+      const mine =
+        dir.teachers.find((t) => t.teacherId === account.id)
+          ?.signatureDataUrl ?? null;
+      setSignatureDataUrl(mine);
+      setSavedSignature(mine);
     },
-    [api, token, account.id],
-  );
+  });
 
-  useEffect(() => {
-    void loadSignature();
-  }, [loadSignature]);
+  const loading = signatureQuery.loading;
+  const refreshing = signatureQuery.refreshing;
+  const errorMessage = actionError ?? signatureQuery.error;
+  const loadSignature = signatureQuery.reload;
 
   const handleSave = async () => {
     setErrorMessage(null);

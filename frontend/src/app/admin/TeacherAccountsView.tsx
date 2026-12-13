@@ -1,27 +1,22 @@
-import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   AUTH_LIMITS,
   type AccountStatus,
   type ApiClient,
   type BulkTeacherRowInput,
-  type SignatureDirectory,
   type TeacherAccountSummary,
 } from '@shared/index.js';
-import { cacheKeys, peekCached } from '../../api/dataCache.js';
 import {
   downloadTeacherTemplateCsv,
   downloadTeacherTemplateXlsx,
 } from '../../utils/importTemplates.js';
-import {
-  runWithPopup,
-  showSuccessToast,
-  withColdLoadingPopup,
-} from '../../utils/popup.js';
+import { runWithPopup, showSuccessToast } from '../../utils/popup.js';
 import { parseSpreadsheetFile } from '../../utils/spreadsheet.js';
 import { DownloadIcon } from '../Icons.js';
 import { RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
 import { SignaturePadEditor } from '../SignaturePadEditor.js';
 import { getErrorMessage } from '../errors.js';
+import { useCachedQuery } from '../useCachedQuery.js';
 
 interface TeacherAccountsViewProps {
   api: ApiClient;
@@ -38,29 +33,29 @@ interface ParsedTeacherPreviewRow {
 }
 
 export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
-  const initialCached = peekCached<TeacherAccountSummary[]>(
-    api,
-    cacheKeys.teachers(token),
-  );
-  const initialCachedSignatures = peekCached<SignatureDirectory>(
-    api,
-    cacheKeys.signatures(token),
-  );
-  const [teachers, setTeachers] = useState<TeacherAccountSummary[]>(
-    () => initialCached ?? [],
-  );
-  const [signaturesByTeacherId, setSignaturesByTeacherId] = useState<
-    Record<string, string | null>
-  >(() => {
+  const teachersQuery = useCachedQuery(api, 'listTeachers', [token], {
+    loadingTitle: 'กำลังโหลดข้อมูลครู...',
+    refreshTitle: 'กำลังรีเฟรชข้อมูลครู...',
+    refreshSuccessToast: 'อัปเดตข้อมูลครูล่าสุดแล้ว',
+    errorFallback: 'โหลดรายชื่อครูไม่สำเร็จ',
+  });
+  const signaturesQuery = useCachedQuery(api, 'getSignatureDirectory', [token], {
+    silent: true,
+    errorFallback: 'โหลดลายเซ็นครูไม่สำเร็จ',
+  });
+
+  const teachers = teachersQuery.data ?? [];
+  const signaturesByTeacherId = useMemo(() => {
     const map: Record<string, string | null> = {};
-    for (const item of initialCachedSignatures?.teachers ?? []) {
+    for (const item of signaturesQuery.data?.teachers ?? []) {
       map[item.teacherId] = item.signatureDataUrl;
     }
     return map;
-  });
-  const [loading, setLoading] = useState(!initialCached);
-  const [refreshing, setRefreshing] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  }, [signaturesQuery.data]);
+  const loading = teachersQuery.loading;
+  const refreshing = teachersQuery.refreshing;
+  const [actionError, setErrorMessage] = useState<string | null>(null);
+  const errorMessage = actionError ?? teachersQuery.error;
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const [username, setUsername] = useState('');
@@ -78,53 +73,13 @@ export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
 
   const [previewRows, setPreviewRows] = useState<ParsedTeacherPreviewRow[]>([]);
 
-  const loadTeachers = useCallback(
-    async (options?: { manual?: boolean }) => {
-      const cached = peekCached<TeacherAccountSummary[]>(
-        api,
-        cacheKeys.teachers(token),
-      );
-      if (cached && !options?.manual) {
-        setTeachers(cached);
-        setLoading(false);
-        setRefreshing(true);
-      } else {
-        setLoading(!cached);
-        setRefreshing(Boolean(cached));
-      }
-      setErrorMessage(null);
-      try {
-        const [list, sigDir] = await withColdLoadingPopup(
-          !cached || Boolean(options?.manual),
-          options?.manual ? 'กำลังรีเฟรชข้อมูลครู...' : 'กำลังโหลดข้อมูลครู...',
-          () =>
-            Promise.all([
-              api.listTeachers(token),
-              api.getSignatureDirectory(token),
-            ]),
-        );
-        setTeachers(list);
-        const nextMap: Record<string, string | null> = {};
-        for (const item of sigDir.teachers) {
-          nextMap[item.teacherId] = item.signatureDataUrl;
-        }
-        setSignaturesByTeacherId(nextMap);
-        if (options?.manual) {
-          showSuccessToast('อัปเดตข้อมูลครูล่าสุดแล้ว');
-        }
-      } catch (error) {
-        setErrorMessage(getErrorMessage(error, 'โหลดรายชื่อครูไม่สำเร็จ'));
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    },
-    [api, token],
-  );
-
-  useEffect(() => {
-    void loadTeachers();
-  }, [loadTeachers]);
+  const loadTeachers = async (options?: { manual?: boolean }) => {
+    setErrorMessage(null);
+    await Promise.all([
+      teachersQuery.reload(options),
+      signaturesQuery.reload(),
+    ]);
+  };
 
   const handleCreate = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -241,10 +196,18 @@ export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
         }),
     });
     if (updated) {
-      setSignaturesByTeacherId((prev) => ({
-        ...prev,
-        [teacherId]: updated.signatureDataUrl,
-      }));
+      signaturesQuery.setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              teachers: prev.teachers.map((t) =>
+                t.teacherId === teacherId
+                  ? { ...t, signatureDataUrl: updated.signatureDataUrl }
+                  : t,
+              ),
+            }
+          : prev,
+      );
       setSigningTeacherId(null);
     }
   };

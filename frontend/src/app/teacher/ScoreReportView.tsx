@@ -1,21 +1,17 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   GRADING_PERIOD_LABELS,
   type AccountRole,
   type ApiClient,
   type GradingPeriodKey,
   type SchoolProfile,
-  type TeachingAssignmentDetail,
-  type TeachingAssignmentSummary,
 } from '@shared/index.js';
-import { cacheKeys, peekCached } from '../../api/dataCache.js';
-import { showSuccessToast, withColdLoadingPopup } from '../../utils/popup.js';
 import { sumVisibleScores } from '../../utils/scoreSummary.js';
 import { LoadingCard, RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
-import { getErrorMessage } from '../errors.js';
 import { StudentScoreReportPanel } from '../reports/StudentScoreReportPanel.js';
 import { SchoolBrandBlock, SchoolLogoImg } from '../SchoolBrandHeader.js';
 import { useAcademicTerms } from '../useAcademicTerms.js';
+import { useCachedQuery, useTermAssignments } from '../useCachedQuery.js';
 
 export type ScoreReportTab = 'student' | 'subject';
 
@@ -131,164 +127,51 @@ function SubjectScoreReportPanel({
     termsError,
     reloadTerms,
   } = useAcademicTerms(api, token);
-  const initialCachedAssignments = selectedTermId
-    ? peekCached<TeachingAssignmentSummary[]>(
-        api,
-        cacheKeys.assignments(token, selectedTermId),
-      )
-    : undefined;
-  const resolvedInitialAssignmentId =
-    initialAssignmentId || initialCachedAssignments?.[0]?.id || '';
-  const initialCachedDetail = resolvedInitialAssignmentId
-    ? peekCached<TeachingAssignmentDetail>(
-        api,
-        cacheKeys.assignmentDetail(token, resolvedInitialAssignmentId),
-      )
-    : undefined;
+  const {
+    assignments,
+    selectedAssignmentId,
+    setSelectedAssignmentId,
+    assignmentsLoading,
+    assignmentsError,
+  } = useTermAssignments(api, token, selectedTermId, {
+    enabled: !termsLoading,
+    initialAssignmentId,
+  });
 
-  const [assignments, setAssignments] = useState<TeachingAssignmentSummary[]>(
-    () => initialCachedAssignments ?? [],
-  );
-  const [selectedAssignmentId, setSelectedAssignmentId] = useState(
-    resolvedInitialAssignmentId,
-  );
-  const [detail, setDetail] = useState<TeachingAssignmentDetail | null>(
-    () => initialCachedDetail ?? null,
-  );
   const [mode, setMode] = useState<ReportMode>('class');
   const [selectedPeriodKeys, setSelectedPeriodKeys] = useState<
     GradingPeriodKey[]
-  >(
-    () =>
-      initialCachedDetail?.assignment.visiblePeriods.map((p) => p.periodKey) ??
-      [],
-  );
-  const [loading, setLoading] = useState(!initialCachedDetail);
-  const [refreshing, setRefreshing] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  >([]);
 
-  useEffect(() => {
-    if (initialAssignmentId) {
-      setSelectedAssignmentId(initialAssignmentId);
-    }
-  }, [initialAssignmentId]);
-
-  useEffect(() => {
-    if (termsError) {
-      setErrorMessage(termsError);
-    }
-  }, [termsError]);
-
-  useEffect(() => {
-    if (termsLoading) {
-      return;
-    }
-    if (!selectedTermId) {
-      setLoading(false);
-      return;
-    }
-    let cancelled = false;
-    const cachedList = peekCached<TeachingAssignmentSummary[]>(
-      api,
-      cacheKeys.assignments(token, selectedTermId),
-    );
-    if (cachedList) {
-      setAssignments(cachedList);
-      if (cachedList.length === 0) {
-        setSelectedAssignmentId('');
-        setDetail(null);
-        setLoading(false);
-      } else {
-        setSelectedAssignmentId((prev) =>
-          prev && cachedList.some((a) => a.id === prev) ? prev : cachedList[0]!.id,
+  const detailQuery = useCachedQuery(
+    api,
+    'getTeachingAssignmentDetail',
+    selectedAssignmentId ? [token, selectedAssignmentId] : null,
+    {
+      loadingTitle: 'กำลังโหลดรายงานคะแนน...',
+      refreshTitle: 'กำลังรีเฟรชรายงานคะแนน...',
+      refreshSuccessToast: 'อัปเดตรายงานคะแนนล่าสุดแล้ว',
+      errorFallback: 'โหลดรายงานคะแนนไม่สำเร็จ',
+      onData: (nextDetail, { source }) => {
+        const visibleKeys = nextDetail.assignment.visiblePeriods.map(
+          (p) => p.periodKey,
         );
-      }
-    } else {
-      setLoading(true);
-    }
-
-    withColdLoadingPopup(
-      !cachedList,
-      'กำลังโหลดรายวิชาที่สอน...',
-      () => api.listTeachingAssignments(token, selectedTermId),
-    )
-      .then((list) => {
-        if (cancelled) {
-          return;
+        if (source === 'cache') {
+          setSelectedPeriodKeys((prev) =>
+            prev.length > 0 ? prev : visibleKeys,
+          );
+        } else {
+          setSelectedPeriodKeys(visibleKeys);
         }
-        setAssignments(list);
-        if (list.length === 0) {
-          setSelectedAssignmentId('');
-          setDetail(null);
-          setLoading(false);
-          return;
-        }
-        setSelectedAssignmentId((prev) =>
-          prev && list.some((a) => a.id === prev) ? prev : list[0]!.id,
-        );
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setErrorMessage(getErrorMessage(error, 'โหลดรายวิชาที่สอนไม่สำเร็จ'));
-          setLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [api, token, selectedTermId, termsLoading]);
-
-  const loadDetail = useCallback(
-    async (options?: { manual?: boolean }) => {
-      if (!selectedAssignmentId) {
-        setLoading(false);
-        setRefreshing(false);
-        return;
-      }
-      const cachedDetail = peekCached<TeachingAssignmentDetail>(
-        api,
-        cacheKeys.assignmentDetail(token, selectedAssignmentId),
-      );
-      if (cachedDetail && !options?.manual) {
-        setDetail(cachedDetail);
-        setSelectedPeriodKeys((prev) =>
-          prev.length > 0
-            ? prev
-            : cachedDetail.assignment.visiblePeriods.map((p) => p.periodKey),
-        );
-        setLoading(false);
-        setRefreshing(true);
-      } else {
-        setLoading(!cachedDetail);
-        setRefreshing(Boolean(cachedDetail));
-      }
-      setErrorMessage(null);
-      try {
-        const nextDetail = await withColdLoadingPopup(
-          !cachedDetail || Boolean(options?.manual),
-          options?.manual ? 'กำลังรีเฟรชรายงานคะแนน...' : 'กำลังโหลดรายงานคะแนน...',
-          () => api.getTeachingAssignmentDetail(token, selectedAssignmentId),
-        );
-        setDetail(nextDetail);
-        setSelectedPeriodKeys(
-          nextDetail.assignment.visiblePeriods.map((p) => p.periodKey),
-        );
-        if (options?.manual) {
-          showSuccessToast('อัปเดตรายงานคะแนนล่าสุดแล้ว');
-        }
-      } catch (error) {
-        setErrorMessage(getErrorMessage(error, 'โหลดรายงานคะแนนไม่สำเร็จ'));
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
+      },
     },
-    [api, token, selectedAssignmentId],
   );
 
-  useEffect(() => {
-    void loadDetail();
-  }, [loadDetail]);
+  const detail = detailQuery.data ?? null;
+  const loading = assignmentsLoading || detailQuery.loading;
+  const refreshing = detailQuery.refreshing;
+  const errorMessage = detailQuery.error ?? assignmentsError ?? termsError;
+  const loadDetail = detailQuery.reload;
 
   const handleManualRefresh = async () => {
     await reloadTerms();

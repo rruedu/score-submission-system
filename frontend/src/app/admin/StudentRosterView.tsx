@@ -1,6 +1,4 @@
 import {
-  useCallback,
-  useEffect,
   useMemo,
   useState,
   type ChangeEvent,
@@ -12,21 +10,17 @@ import type {
   StudentRecord,
   StudentStatus,
 } from '@shared/index.js';
-import { cacheKeys, peekCached } from '../../api/dataCache.js';
 import {
   downloadStudentTemplateCsv,
   downloadStudentTemplateXlsx,
 } from '../../utils/importTemplates.js';
-import {
-  runWithPopup,
-  showSuccessToast,
-  withColdLoadingPopup,
-} from '../../utils/popup.js';
+import { runWithPopup, showSuccessToast } from '../../utils/popup.js';
 import { parseSpreadsheetFile } from '../../utils/spreadsheet.js';
 import { DownloadIcon } from '../Icons.js';
 import { LoadingCard, RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
 import { getErrorMessage } from '../errors.js';
 import { useAcademicTerms } from '../useAcademicTerms.js';
+import { useCachedQuery } from '../useCachedQuery.js';
 
 interface StudentRosterViewProps {
   api: ApiClient;
@@ -58,17 +52,24 @@ export function StudentRosterView({
     termsError,
     reloadTerms,
   } = useAcademicTerms(api, token);
-  const initialCachedStudents = selectedTermId
-    ? peekCached<StudentRecord[]>(api, cacheKeys.students(token, selectedTermId))
-    : undefined;
-  const [allStudents, setAllStudents] = useState<StudentRecord[]>(
-    () => initialCachedStudents ?? [],
+  const studentsQuery = useCachedQuery(
+    api,
+    'listStudents',
+    !termsLoading && selectedTermId ? [{ token, termId: selectedTermId }] : null,
+    {
+      loadingTitle: 'กำลังโหลดทะเบียนนักเรียน...',
+      refreshTitle: 'กำลังรีเฟรชทะเบียนนักเรียน...',
+      refreshSuccessToast: 'อัปเดตทะเบียนนักเรียนล่าสุดแล้ว',
+      errorFallback: 'โหลดทะเบียนนักเรียนไม่สำเร็จ',
+    },
   );
+  const allStudents = studentsQuery.data ?? [];
+  const loading = studentsQuery.loading;
+  const refreshing = studentsQuery.refreshing;
   const [gradeFilter, setGradeFilter] = useState('');
   const [roomFilter, setRoomFilter] = useState('');
-  const [loading, setLoading] = useState(!initialCachedStudents);
-  const [refreshing, setRefreshing] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [actionError, setErrorMessage] = useState<string | null>(null);
+  const errorMessage = actionError ?? studentsQuery.error ?? termsError;
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const [studentCode, setStudentCode] = useState('');
@@ -86,68 +87,13 @@ export function StudentRosterView({
 
   const [previewRows, setPreviewRows] = useState<ParsedStudentPreviewRow[]>([]);
 
-  useEffect(() => {
-    if (termsError) {
-      setErrorMessage(termsError);
-    }
-  }, [termsError]);
-
-  const loadStudents = useCallback(
-    async (options?: { manual?: boolean }) => {
-      if (!selectedTermId) {
-        setLoading(false);
-        setRefreshing(false);
-        return;
-      }
-      const cached = peekCached<StudentRecord[]>(
-        api,
-        cacheKeys.students(token, selectedTermId),
-      );
-      if (cached && !options?.manual) {
-        setAllStudents(cached);
-        setLoading(false);
-        setRefreshing(true);
-      } else {
-        setLoading(!cached);
-        setRefreshing(Boolean(cached));
-      }
-      setErrorMessage(null);
-      try {
-        const list = await withColdLoadingPopup(
-          !cached || Boolean(options?.manual),
-          options?.manual
-            ? 'กำลังรีเฟรชทะเบียนนักเรียน...'
-            : 'กำลังโหลดทะเบียนนักเรียน...',
-          () =>
-            api.listStudents({
-              token,
-              termId: selectedTermId,
-            }),
-        );
-        setAllStudents(list);
-        if (options?.manual) {
-          showSuccessToast('อัปเดตทะเบียนนักเรียนล่าสุดแล้ว');
-        }
-      } catch (error) {
-        setErrorMessage(getErrorMessage(error, 'โหลดทะเบียนนักเรียนไม่สำเร็จ'));
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    },
-    [api, token, selectedTermId],
-  );
+  const loadStudents = studentsQuery.reload;
 
   const handleManualRefresh = async () => {
+    setErrorMessage(null);
     await reloadTerms();
     await loadStudents({ manual: true });
   };
-
-  useEffect(() => {
-    if (!termsLoading) {
-      void loadStudents();
-    }
-  }, [termsLoading, loadStudents]);
 
   const distinctGrades = useMemo(
     () => [...new Set(allStudents.map((s) => s.gradeLevel))].sort(),

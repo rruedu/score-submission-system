@@ -1,27 +1,20 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   GRADING_PERIOD_LABELS,
   GRADING_PERIOD_ORDER,
-  type AdminDashboardData,
   type ApiClient,
   type GradingPeriodKey,
   type SubmissionStatus,
   type TeachingAssignmentDetail,
 } from '@shared/index.js';
-import { cacheKeys, peekCached } from '../../api/dataCache.js';
 import {
   downloadConsolidatedXlsx,
   downloadSingleAssignmentXlsx,
 } from '../../utils/adminExport.js';
-import {
-  runWithPopup,
-  showErrorModal,
-  showSuccessToast,
-  withColdLoadingPopup,
-} from '../../utils/popup.js';
+import { runWithPopup, showErrorModal } from '../../utils/popup.js';
 import { LoadingCard, RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
-import { getErrorMessage } from '../errors.js';
 import { useAcademicTerms } from '../useAcademicTerms.js';
+import { useCachedQuery } from '../useCachedQuery.js';
 
 interface AdminDashboardViewProps {
   api: ApiClient;
@@ -48,20 +41,24 @@ export function AdminDashboardView({
     termsError,
     reloadTerms,
   } = useAcademicTerms(api, token);
-  const initialCachedDashboard = selectedTermId
-    ? peekCached<AdminDashboardData>(
-        api,
-        cacheKeys.adminDashboard(token, selectedTermId),
-      )
-    : undefined;
-  const [dashboard, setDashboard] = useState<AdminDashboardData | null>(
-    () => initialCachedDashboard ?? null,
+  const dashboardQuery = useCachedQuery(
+    api,
+    'getAdminDashboard',
+    !termsLoading && selectedTermId ? [token, selectedTermId] : null,
+    {
+      loadingTitle: 'กำลังโหลดแดชบอร์ด...',
+      refreshTitle: 'กำลังรีเฟรชแดชบอร์ด...',
+      refreshSuccessToast: 'อัปเดตแดชบอร์ดล่าสุดแล้ว',
+      errorFallback: 'โหลดแดชบอร์ดไม่สำเร็จ',
+    },
   );
+  const dashboard = dashboardQuery.data ?? null;
+  const loading = dashboardQuery.loading;
+  const refreshing = dashboardQuery.refreshing;
   const [inspectedDetail, setInspectedDetail] =
     useState<TeachingAssignmentDetail | null>(null);
-  const [loading, setLoading] = useState(!initialCachedDashboard);
-  const [refreshing, setRefreshing] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [actionError, setErrorMessage] = useState<string | null>(null);
+  const errorMessage = actionError ?? dashboardQuery.error ?? termsError;
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const [gradeFilter, setGradeFilter] = useState('');
@@ -70,62 +67,13 @@ export function AdminDashboardView({
   const [periodFilter, setPeriodFilter] = useState<GradingPeriodKey | ''>('');
   const [statusFilter, setStatusFilter] = useState<SubmissionStatus | ''>('');
 
-  useEffect(() => {
-    if (termsError) {
-      setErrorMessage(termsError);
-    }
-  }, [termsError]);
-
-  const loadDashboard = useCallback(
-    async (options?: { manual?: boolean }) => {
-      if (!selectedTermId) {
-        setLoading(false);
-        setRefreshing(false);
-        return;
-      }
-      const cached = peekCached<AdminDashboardData>(
-        api,
-        cacheKeys.adminDashboard(token, selectedTermId),
-      );
-      if (cached && !options?.manual) {
-        setDashboard(cached);
-        setLoading(false);
-        setRefreshing(true);
-      } else {
-        setLoading(!cached);
-        setRefreshing(Boolean(cached));
-      }
-      setErrorMessage(null);
-      try {
-        const data = await withColdLoadingPopup(
-          !cached || Boolean(options?.manual),
-          options?.manual ? 'กำลังรีเฟรชแดชบอร์ด...' : 'กำลังโหลดแดชบอร์ด...',
-          () => api.getAdminDashboard(token, selectedTermId),
-        );
-        setDashboard(data);
-        if (options?.manual) {
-          showSuccessToast('อัปเดตแดชบอร์ดล่าสุดแล้ว');
-        }
-      } catch (error) {
-        setErrorMessage(getErrorMessage(error, 'โหลดแดชบอร์ดไม่สำเร็จ'));
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    },
-    [api, token, selectedTermId],
-  );
+  const loadDashboard = dashboardQuery.reload;
 
   const handleManualRefresh = async () => {
+    setErrorMessage(null);
     await reloadTerms();
     await loadDashboard({ manual: true });
   };
-
-  useEffect(() => {
-    if (!termsLoading) {
-      void loadDashboard();
-    }
-  }, [termsLoading, loadDashboard]);
 
   const distinctGrades = useMemo(
     () =>
@@ -443,37 +391,7 @@ export function AdminDashboardView({
               <tbody>
                 {filteredItems.map(({ assignment, completionByPeriod }) => {
                   const globalControls = dashboard?.term.periodControls ?? [];
-                  if (terms.length === 0 && !termsLoading && !loading) {
-    return (
-      <section className="card">
-        <h2>แดชบอร์ดและส่งออกข้อมูล</h2>
-        {errorMessage ? (
-          <div className="alert alert-error" role="alert">
-            {errorMessage}
-          </div>
-        ) : (
-          <div className="stack">
-            <p className="subtitle">
-              ยังไม่มีภาคเรียนในระบบ กรุณาสร้างภาคเรียนในเมนู &quot;ภาคเรียนและช่วงคะแนน&quot; ก่อน
-            </p>
-            {onGoToTerms && (
-              <div>
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={onGoToTerms}
-                >
-                  ไปสร้างภาคเรียน
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-      </section>
-    );
-  }
-
-  return (
+                  return (
                     <tr key={assignment.id}>
                       <td>
                         <strong>
@@ -493,37 +411,7 @@ export function AdminDashboardView({
                         const isOverridden = Boolean(
                           assignment.overrideUnlocks[pk],
                         );
-                        if (terms.length === 0 && !termsLoading && !loading) {
-    return (
-      <section className="card">
-        <h2>แดชบอร์ดและส่งออกข้อมูล</h2>
-        {errorMessage ? (
-          <div className="alert alert-error" role="alert">
-            {errorMessage}
-          </div>
-        ) : (
-          <div className="stack">
-            <p className="subtitle">
-              ยังไม่มีภาคเรียนในระบบ กรุณาสร้างภาคเรียนในเมนู &quot;ภาคเรียนและช่วงคะแนน&quot; ก่อน
-            </p>
-            {onGoToTerms && (
-              <div>
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={onGoToTerms}
-                >
-                  ไปสร้างภาคเรียน
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-      </section>
-    );
-  }
-
-  return (
+                        return (
                           <td key={pk}>
                             <div>
                               <span

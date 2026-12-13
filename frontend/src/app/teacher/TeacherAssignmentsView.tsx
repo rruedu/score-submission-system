@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import {
   GRADING_PERIOD_LABELS,
   GRADING_PERIOD_ORDER,
@@ -6,17 +6,11 @@ import {
   type MaxScoresByPeriod,
   type RoomOption,
   type TeachingAssignmentDetail,
-  type TeachingAssignmentSummary,
 } from '@shared/index.js';
-import { cacheKeys, peekCached } from '../../api/dataCache.js';
-import {
-  runWithPopup,
-  showSuccessToast,
-  withColdLoadingPopup,
-} from '../../utils/popup.js';
+import { runWithPopup } from '../../utils/popup.js';
 import { LoadingCard, RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
-import { getErrorMessage } from '../errors.js';
 import { useAcademicTerms } from '../useAcademicTerms.js';
+import { useCachedQuery } from '../useCachedQuery.js';
 
 interface TeacherAssignmentsViewProps {
   api: ApiClient;
@@ -46,44 +40,51 @@ export function TeacherAssignmentsView({
     termsError,
     reloadTerms,
   } = useAcademicTerms(api, token);
-  const [rooms, setRooms] = useState<RoomOption[]>(
-    () =>
-      (selectedTermId
-        ? peekCached<RoomOption[]>(api, cacheKeys.rooms(token, selectedTermId))
-        : undefined) ?? [],
+  const termArgs: [string, string] | null =
+    !termsLoading && selectedTermId ? [token, selectedTermId] : null;
+  const [selectedRoomKey, setSelectedRoomKey] = useState('');
+
+  const reconcileRoomSelection = (roomList: RoomOption[]) => {
+    setSelectedRoomKey((prev) => {
+      if (
+        prev &&
+        roomList.some((r) => `${r.gradeLevel}::${r.room}` === prev)
+      ) {
+        return prev;
+      }
+      const first = roomList[0];
+      return first ? `${first.gradeLevel}::${first.room}` : '';
+    });
+  };
+
+  const roomsQuery = useCachedQuery(api, 'listAvailableRooms', termArgs, {
+    silent: true,
+    errorFallback: 'โหลดข้อมูลรายวิชาที่สอนไม่สำเร็จ',
+    onData: reconcileRoomSelection,
+  });
+  const assignmentsQuery = useCachedQuery(
+    api,
+    'listTeachingAssignments',
+    termArgs,
+    {
+      loadingTitle: 'กำลังโหลดรายวิชาที่สอน...',
+      refreshTitle: 'กำลังรีเฟรชรายวิชาที่สอน...',
+      refreshSuccessToast: 'อัปเดตข้อมูลล่าสุดแล้ว',
+      errorFallback: 'โหลดข้อมูลรายวิชาที่สอนไม่สำเร็จ',
+    },
   );
-  const [assignments, setAssignments] = useState<TeachingAssignmentSummary[]>(
-    () =>
-      (selectedTermId
-        ? peekCached<TeachingAssignmentSummary[]>(
-            api,
-            cacheKeys.assignments(token, selectedTermId),
-          )
-        : undefined) ?? [],
-  );
+
+  const rooms = roomsQuery.data ?? [];
+  const assignments = assignmentsQuery.data ?? [];
   const [selectedDetail, setSelectedDetail] =
     useState<TeachingAssignmentDetail | null>(null);
-  const [loading, setLoading] = useState(
-    () =>
-      !(
-        selectedTermId &&
-        peekCached<TeachingAssignmentSummary[]>(
-          api,
-          cacheKeys.assignments(token, selectedTermId),
-        )
-      ),
-  );
-  const [refreshing, setRefreshing] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const loading = assignmentsQuery.loading || roomsQuery.loading;
+  const refreshing = assignmentsQuery.refreshing || roomsQuery.refreshing;
+  const [actionError, setErrorMessage] = useState<string | null>(null);
+  const errorMessage =
+    actionError ?? assignmentsQuery.error ?? roomsQuery.error ?? termsError;
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
-  const [selectedRoomKey, setSelectedRoomKey] = useState(() => {
-    const cachedRooms = selectedTermId
-      ? peekCached<RoomOption[]>(api, cacheKeys.rooms(token, selectedTermId))
-      : undefined;
-    const first = cachedRooms?.[0];
-    return first ? `${first.gradeLevel}::${first.room}` : '';
-  });
   const [subjectCode, setSubjectCode] = useState('');
   const [subjectName, setSubjectName] = useState('');
   const [maxScores, setMaxScores] = useState<MaxScoresByPeriod>({
@@ -99,97 +100,15 @@ export function TeacherAssignmentsView({
 
   const selectedTerm = terms.find((t) => t.id === selectedTermId) ?? null;
 
-  useEffect(() => {
-    if (termsError) {
-      setErrorMessage(termsError);
-    }
-  }, [termsError]);
-
-  const loadTermData = useCallback(
-    async (options?: { manual?: boolean }) => {
-      if (!selectedTermId) {
-        setLoading(false);
-        setRefreshing(false);
-        return;
-      }
-      const cachedRooms = peekCached<RoomOption[]>(
-        api,
-        cacheKeys.rooms(token, selectedTermId),
-      );
-      const cachedAssignments = peekCached<TeachingAssignmentSummary[]>(
-        api,
-        cacheKeys.assignments(token, selectedTermId),
-      );
-      const hasCached = Boolean(cachedRooms && cachedAssignments);
-
-      if (hasCached && !options?.manual) {
-        setRooms(cachedRooms!);
-        setAssignments(cachedAssignments!);
-        setSelectedRoomKey((prev) => {
-          if (
-            prev &&
-            cachedRooms!.some((r) => `${r.gradeLevel}::${r.room}` === prev)
-          ) {
-            return prev;
-          }
-          const first = cachedRooms![0];
-          return first ? `${first.gradeLevel}::${first.room}` : '';
-        });
-        setLoading(false);
-        setRefreshing(true);
-      } else {
-        setLoading(!hasCached);
-        setRefreshing(hasCached);
-      }
-
-      setErrorMessage(null);
-      try {
-        const [roomList, assignmentList] = await withColdLoadingPopup(
-          !hasCached || Boolean(options?.manual),
-          options?.manual ? 'กำลังรีเฟรชรายวิชาที่สอน...' : 'กำลังโหลดรายวิชาที่สอน...',
-          () =>
-            Promise.all([
-              api.listAvailableRooms(token, selectedTermId),
-              api.listTeachingAssignments(token, selectedTermId),
-            ]),
-        );
-        setRooms(roomList);
-        setAssignments(assignmentList);
-        setSelectedRoomKey((prev) => {
-          if (
-            prev &&
-            roomList.some((r) => `${r.gradeLevel}::${r.room}` === prev)
-          ) {
-            return prev;
-          }
-          const first = roomList[0];
-          return first ? `${first.gradeLevel}::${first.room}` : '';
-        });
-        if (options?.manual) {
-          showSuccessToast('อัปเดตข้อมูลล่าสุดแล้ว');
-        }
-      } catch (error) {
-        setErrorMessage(
-          getErrorMessage(error, 'โหลดข้อมูลรายวิชาที่สอนไม่สำเร็จ'),
-        );
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    },
-    [api, token, selectedTermId],
-  );
+  const loadTermData = async (options?: { manual?: boolean }) => {
+    setErrorMessage(null);
+    await Promise.all([roomsQuery.reload(), assignmentsQuery.reload(options)]);
+  };
 
   const handleManualRefresh = async () => {
     await reloadTerms();
     await loadTermData({ manual: true });
   };
-
-  useEffect(() => {
-    if (!termsLoading) {
-      void loadTermData();
-    }
-  }, [termsLoading, loadTermData]);
 
   const totalMaxScore = GRADING_PERIOD_ORDER.reduce(
     (sum, k) => sum + (Number(maxScores[k]) || 0),

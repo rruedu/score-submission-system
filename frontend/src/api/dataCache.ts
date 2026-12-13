@@ -19,7 +19,7 @@ function getBucket(api: ApiClient): CacheBucket {
   return bucket;
 }
 
-export const cacheKeys = {
+const cacheKeys = {
   terms: (token: string) => `${token}::terms`,
   teachers: (token: string) => `${token}::teachers`,
   students: (token: string, termId: string) => `${token}::students::${termId}`,
@@ -39,15 +39,15 @@ export const cacheKeys = {
   signatures: (token: string) => `${token}::signatures`,
 };
 
-export function peekCached<T>(api: ApiClient, key: string): T | undefined {
+function peekCached<T>(api: ApiClient, key: string): T | undefined {
   return getBucket(api).values.get(key) as T | undefined;
 }
 
-export function setCached<T>(api: ApiClient, key: string, value: T): void {
+function setCached<T>(api: ApiClient, key: string, value: T): void {
   getBucket(api).values.set(key, value);
 }
 
-export function invalidateCachePrefixes(
+function invalidateCachePrefixes(
   api: ApiClient,
   token: string,
   prefixes: readonly string[],
@@ -272,6 +272,25 @@ const CACHE_POLICY: CachePolicyMap = {
     }),
   },
 };
+
+/**
+ * Reads a cached action response without exposing internal cache key encoding.
+ * Intended for the query hook module (`useCachedQuery`).
+ */
+export function peekActionCache<K extends ActionName>(
+  api: ApiClient,
+  action: K,
+  args: Parameters<ApiClient[K]>,
+): Awaited<ReturnType<ApiClient[K]>> | undefined {
+  const policy = CACHE_POLICY[action] as
+    | ActionCachePolicy<K>
+    | undefined;
+  const key = policy?.readKey?.(args) ?? null;
+  if (!key) {
+    return undefined;
+  }
+  return peekCached<Awaited<ReturnType<ApiClient[K]>>>(api, key);
+}
 
 /**
  * Decorates an ApiClient with per-instance SWR caching, in-flight request

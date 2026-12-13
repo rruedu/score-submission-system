@@ -14,14 +14,11 @@ import {
   type ScoreCellUpdate,
   type SubmissionStatus,
   type TeachingAssignmentDetail,
-  type TeachingAssignmentSummary,
 } from '@shared/index.js';
-import { cacheKeys, peekCached } from '../../api/dataCache.js';
 import {
   confirmDialog,
   runWithPopup,
   showSuccessToast,
-  withColdLoadingPopup,
 } from '../../utils/popup.js';
 import { LoadingCard, RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
 import {
@@ -29,8 +26,8 @@ import {
   downloadScoreFormXlsx,
 } from '../../utils/scoreForm.js';
 import { sumVisibleScores } from '../../utils/scoreSummary.js';
-import { getErrorMessage } from '../errors.js';
 import { useAcademicTerms } from '../useAcademicTerms.js';
+import { useCachedQuery, useTermAssignments } from '../useCachedQuery.js';
 import { ScoreFormImportSection } from './ScoreFormImportSection.js';
 
 interface ScoreEntryGridViewProps {
@@ -76,6 +73,20 @@ function validateCellDraft(
   return { valid: true, numeric: num, error: null };
 }
 
+function buildDraftCells(
+  detail: TeachingAssignmentDetail,
+): Record<string, string> {
+  const drafts: Record<string, string> = {};
+  for (const student of detail.students) {
+    for (const period of detail.assignment.visiblePeriods) {
+      drafts[cellKey(student.studentId, period.periodKey)] = formatScoreValue(
+        student.scores[period.periodKey],
+      );
+    }
+  }
+  return drafts;
+}
+
 export function ScoreEntryGridView({
   api,
   token,
@@ -90,186 +101,56 @@ export function ScoreEntryGridView({
     termsError,
     reloadTerms,
   } = useAcademicTerms(api, token);
-  const initialCachedAssignments = selectedTermId
-    ? peekCached<TeachingAssignmentSummary[]>(
-        api,
-        cacheKeys.assignments(token, selectedTermId),
-      )
-    : undefined;
-  const resolvedInitialAssignmentId =
-    initialAssignmentId || initialCachedAssignments?.[0]?.id || '';
-  const initialCachedDetail = resolvedInitialAssignmentId
-    ? peekCached<TeachingAssignmentDetail>(
-        api,
-        cacheKeys.assignmentDetail(token, resolvedInitialAssignmentId),
-      )
-    : undefined;
-
-  const [assignments, setAssignments] = useState<TeachingAssignmentSummary[]>(
-    () => initialCachedAssignments ?? [],
-  );
-  const [selectedAssignmentId, setSelectedAssignmentId] = useState(
-    resolvedInitialAssignmentId,
-  );
-  const [detail, setDetail] = useState<TeachingAssignmentDetail | null>(
-    () => initialCachedDetail ?? null,
-  );
-  const [draftCells, setDraftCells] = useState<Record<string, string>>(() => {
-    if (!initialCachedDetail) {
-      return {};
-    }
-    const drafts: Record<string, string> = {};
-    for (const student of initialCachedDetail.students) {
-      for (const period of initialCachedDetail.assignment.visiblePeriods) {
-        drafts[cellKey(student.studentId, period.periodKey)] = formatScoreValue(
-          student.scores[period.periodKey],
-        );
-      }
-    }
-    return drafts;
+  const {
+    assignments,
+    selectedAssignmentId,
+    setSelectedAssignmentId,
+    assignmentsLoading,
+    assignmentsError,
+  } = useTermAssignments(api, token, selectedTermId, {
+    enabled: !termsLoading,
+    initialAssignmentId,
   });
-  const [loading, setLoading] = useState(!initialCachedDetail);
-  const [refreshing, setRefreshing] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const cellInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const isDirtyRef = useRef(false);
+  const [draftCells, setDraftCells] = useState<Record<string, string>>({});
 
-  useEffect(() => {
-    if (initialAssignmentId) {
-      setSelectedAssignmentId(initialAssignmentId);
-    }
-  }, [initialAssignmentId]);
-
-  useEffect(() => {
-    if (termsError) {
-      setErrorMessage(termsError);
-    }
-  }, [termsError]);
-
-  useEffect(() => {
-    if (termsLoading) {
-      return;
-    }
-    if (!selectedTermId) {
-      setLoading(false);
-      return;
-    }
-    let cancelled = false;
-    const cachedList = peekCached<TeachingAssignmentSummary[]>(
-      api,
-      cacheKeys.assignments(token, selectedTermId),
-    );
-    if (cachedList) {
-      setAssignments(cachedList);
-      if (cachedList.length === 0) {
-        setSelectedAssignmentId('');
-        setDetail(null);
-        setLoading(false);
-      } else {
-        setSelectedAssignmentId((prev) =>
-          prev && cachedList.some((a) => a.id === prev) ? prev : cachedList[0]!.id,
-        );
-      }
-    } else {
-      setLoading(true);
-    }
-
-    withColdLoadingPopup(
-      !cachedList,
-      'กำลังโหลดรายวิชาที่สอน...',
-      () => api.listTeachingAssignments(token, selectedTermId),
-    )
-      .then((list) => {
-        if (cancelled) {
-          return;
+  const detailQuery = useCachedQuery(
+    api,
+    'getTeachingAssignmentDetail',
+    selectedAssignmentId ? [token, selectedAssignmentId] : null,
+    {
+      loadingTitle: 'กำลังโหลดตารางคะแนน...',
+      refreshTitle: 'กำลังรีเฟรชตารางคะแนน...',
+      refreshSuccessToast: 'อัปเดตตารางคะแนนล่าสุดแล้ว',
+      errorFallback: 'โหลดตารางคะแนนไม่สำเร็จ',
+      onData: (nextDetail, { manual }) => {
+        if (manual || !isDirtyRef.current) {
+          setDraftCells(buildDraftCells(nextDetail));
         }
-        setAssignments(list);
-        if (list.length === 0) {
-          setSelectedAssignmentId('');
-          setDetail(null);
-          setLoading(false);
-          return;
-        }
-        setSelectedAssignmentId((prev) =>
-          prev && list.some((a) => a.id === prev) ? prev : list[0]!.id,
-        );
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setErrorMessage(getErrorMessage(error, 'โหลดรายวิชาที่สอนไม่สำเร็จ'));
-          setLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [api, token, selectedTermId, termsLoading]);
-
-  const hydrateFromDetail = useCallback((nextDetail: TeachingAssignmentDetail) => {
-    setDetail(nextDetail);
-    const nextDrafts: Record<string, string> = {};
-    for (const student of nextDetail.students) {
-      for (const period of nextDetail.assignment.visiblePeriods) {
-        nextDrafts[cellKey(student.studentId, period.periodKey)] =
-          formatScoreValue(student.scores[period.periodKey]);
-      }
-    }
-    setDraftCells(nextDrafts);
-  }, []);
-
-  const loadDetail = useCallback(
-    async (options?: { manual?: boolean }) => {
-      if (!selectedAssignmentId) {
-        setLoading(false);
-        setRefreshing(false);
-        return;
-      }
-      const cachedDetail = peekCached<TeachingAssignmentDetail>(
-        api,
-        cacheKeys.assignmentDetail(token, selectedAssignmentId),
-      );
-      if (cachedDetail && !options?.manual) {
-        if (!isDirtyRef.current) {
-          hydrateFromDetail(cachedDetail);
-        }
-        setLoading(false);
-        setRefreshing(true);
-      } else {
-        setLoading(!cachedDetail);
-        setRefreshing(Boolean(cachedDetail));
-      }
-
-      setErrorMessage(null);
-      try {
-        const nextDetail = await withColdLoadingPopup(
-          !cachedDetail || Boolean(options?.manual),
-          options?.manual ? 'กำลังรีเฟรชตารางคะแนน...' : 'กำลังโหลดตารางคะแนน...',
-          () => api.getTeachingAssignmentDetail(token, selectedAssignmentId),
-        );
-        if (options?.manual || !isDirtyRef.current) {
-          hydrateFromDetail(nextDetail);
-        } else {
-          setDetail(nextDetail);
-        }
-        if (options?.manual) {
-          showSuccessToast('อัปเดตตารางคะแนนล่าสุดแล้ว');
-        }
-      } catch (error) {
-        setErrorMessage(getErrorMessage(error, 'โหลดตารางคะแนนไม่สำเร็จ'));
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
+      },
     },
-    [api, token, selectedAssignmentId, hydrateFromDetail],
   );
 
-  useEffect(() => {
-    void loadDetail();
-  }, [loadDetail]);
+  const detail = detailQuery.data ?? null;
+  const loading = assignmentsLoading || detailQuery.loading;
+  const refreshing = detailQuery.refreshing;
+  const [saving, setSaving] = useState(false);
+  const [actionError, setErrorMessage] = useState<string | null>(null);
+  const errorMessage =
+    actionError ?? detailQuery.error ?? assignmentsError ?? termsError;
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  const hydrateFromDetail = useCallback(
+    (nextDetail: TeachingAssignmentDetail) => {
+      detailQuery.setData(nextDetail);
+      setDraftCells(buildDraftCells(nextDetail));
+    },
+    [detailQuery.setData],
+  );
+
+  const loadDetail = detailQuery.reload;
 
   const handleManualRefresh = async () => {
     await handleTermOrAssignmentSwitch(async () => {

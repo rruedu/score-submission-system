@@ -1,16 +1,15 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import {
-  cacheKeys,
-  createCachingApiClient,
-  peekCached,
-} from '../src/api/dataCache.js';
-import { createTestApiClient } from './testApiClient.js';
+import type { ApiClient } from '@shared/index.js';
+import { createCachingApiClient } from '../src/api/dataCache.js';
 import { App } from '../src/app/App.js';
+import { useCachedQuery } from '../src/app/useCachedQuery.js';
+import { createTestApiClient } from './testApiClient.js';
 
 describe('SWR Caching, Prefetch, and Hybrid Loading Feedback', () => {
-  it('deduplicates concurrent reads, invalidates cache on writes, and clears cache on logout', async () => {
+  it('deduplicates concurrent reads, serves SWR cache hits, invalidates on writes, and clears on logout', async () => {
     const baseApi = createTestApiClient([
       {
         id: 'u-admin',
@@ -35,9 +34,8 @@ describe('SWR Caching, Prefetch, and Hybrid Loading Feedback', () => {
     ]);
     expect(a).toEqual(b);
     expect(listTermsSpy).toHaveBeenCalledTimes(1);
-    expect(peekCached(cachedApi, cacheKeys.terms(auth.token))).toEqual([]);
 
-    // Creating a term invalidates cached terms
+    // Creating a term invalidates cached terms, so next query fetches fresh data
     await cachedApi.createTerm({
       token: auth.token,
       academicYear: '2569',
@@ -45,15 +43,96 @@ describe('SWR Caching, Prefetch, and Hybrid Loading Feedback', () => {
       displayLabel: '1/2569',
       activate: true,
     });
-    expect(peekCached(cachedApi, cacheKeys.terms(auth.token))).toBeUndefined();
 
     const updatedTerms = await cachedApi.listTerms(auth.token);
     expect(updatedTerms).toHaveLength(1);
-    expect(peekCached(cachedApi, cacheKeys.terms(auth.token))).toHaveLength(1);
+    expect(listTermsSpy).toHaveBeenCalledTimes(2);
 
-    // Logout clears entire cache
+    // Logout clears cache and ends session
     await cachedApi.logout(auth.token);
-    expect(peekCached(cachedApi, cacheKeys.terms(auth.token))).toBeUndefined();
+    await expect(cachedApi.listTerms(auth.token)).rejects.toThrow();
+  });
+
+  it('ignores out-of-order stale responses when query arguments change mid-flight', async () => {
+    const user = userEvent.setup();
+    const baseApi = createTestApiClient([
+      {
+        id: 'u-admin',
+        username: 'admin',
+        password: 'Password123!',
+        fullName: 'ฝ่ายวิชาการ',
+        role: 'admin',
+      },
+    ]);
+    const auth = await baseApi.login({
+      username: 'admin',
+      password: 'Password123!',
+    });
+    const term1 = await baseApi.createTerm({
+      token: auth.token,
+      academicYear: '2568',
+      termNumber: '2',
+      displayLabel: '2/2568',
+      activate: false,
+    });
+    const term2 = await baseApi.createTerm({
+      token: auth.token,
+      academicYear: '2569',
+      termNumber: '1',
+      displayLabel: '1/2569',
+      activate: true,
+    });
+
+    let resolveTerm1!: () => void;
+    const term1Gate = new Promise<void>((resolve) => {
+      resolveTerm1 = resolve;
+    });
+
+    const racingApi: ApiClient = {
+      ...baseApi,
+      async getAdminDashboard(token, termId) {
+        if (termId === term1.id) {
+          await term1Gate;
+        }
+        return baseApi.getAdminDashboard(token, termId);
+      },
+    };
+
+    function RaceHarness() {
+      const [termId, setTermId] = useState(term1.id);
+      const query = useCachedQuery(
+        racingApi,
+        'getAdminDashboard',
+        [auth.token, termId],
+        {
+          silent: true,
+          errorFallback: 'โหลดไม่สำเร็จ',
+        },
+      );
+      return (
+        <div>
+          <button type="button" onClick={() => setTermId(term2.id)}>
+            switch-term-2
+          </button>
+          <span data-testid="active-term-label">
+            {query.data?.term.displayLabel ?? 'none'}
+          </span>
+        </div>
+      );
+    }
+
+    render(<RaceHarness />);
+
+    // Switch to term2 while term1 request is still blocked
+    await user.click(screen.getByRole('button', { name: 'switch-term-2' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('active-term-label')).toHaveTextContent('1/2569');
+    });
+
+    // Release slow term1 response -> must NOT overwrite term2 state
+    resolveTerm1();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByTestId('active-term-label')).toHaveTextContent('1/2569');
   });
 
   it('shows SweetAlert2 loading popup on cold load and allows manual refresh with toast', async () => {
