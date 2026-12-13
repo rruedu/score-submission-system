@@ -1579,13 +1579,23 @@ body {
   body,
   .app-shell,
   .app-main-wrapper,
-  .content {
+  .content,
+  .student-portal-shell,
+  .student-portal-main {
     background: #ffffff !important;
     color: #000000 !important;
     display: block !important;
     padding: 0 !important;
     margin: 0 !important;
     max-width: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .table-scroll {
+    overflow: visible !important;
   }
 
   .card,
@@ -1689,6 +1699,55 @@ body {
     background: #ffffff !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+
+  .student-print-header {
+    text-align: center;
+    padding-bottom: 0.65rem;
+    margin-bottom: 0.75rem;
+    border-bottom: 1.5px solid #000000;
+  }
+
+  .student-print-title {
+    margin: 0.25rem 0 0.15rem 0;
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: #000000 !important;
+  }
+
+  .student-print-meta,
+  .student-identity-card .subtitle,
+  .student-assignment-code {
+    margin: 0;
+    color: #000000 !important;
+  }
+
+  .student-identity-card {
+    margin-bottom: 0.75rem !important;
+  }
+
+  .student-mobile-assignment-flag {
+    display: none !important;
+  }
+
+  .data-table td.student-score-cell-below-half,
+  .student-score-cell-below-half .student-score-value,
+  .badge-below-half {
+    color: #dc2626 !important;
+    font-weight: 700 !important;
+    background: #ffffff !important;
+    border-color: #dc2626 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .student-print-footer {
+    margin-top: 1.25rem;
+    padding-top: 0.65rem;
+    border-top: 1px dashed #000000;
+    color: #000000 !important;
+    font-size: 0.95rem;
+    font-weight: 600;
   }
 }
 
@@ -1803,7 +1862,7 @@ body {
   display: none;
 }
 
-@media (max-width: 767px) {
+@media screen and (max-width: 767px) {
   .student-score-table {
     border: none;
   }
@@ -1890,4 +1949,18 @@ body {
     padding-left: 0.5rem !important;
     padding-right: 0.5rem !important;
   }
+}
+
+/* Student Portal unofficial print / Save-PDF layout */
+.print-only {
+  display: none;
+}
+
+.student-print-footer {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px dashed var(--border-soft);
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--text-muted);
 }

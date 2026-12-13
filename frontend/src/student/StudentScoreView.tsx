@@ -4,15 +4,20 @@ import {
   GRADING_PERIOD_LABELS,
   type ApiClient,
   type AuthenticatedStudent,
+  type SchoolProfile,
   type StudentPeriodScoreCell,
   type StudentScoreViewData,
 } from '@shared/index.js';
 import { getErrorMessage } from '../app/errors.js';
+import { PrinterIcon } from '../app/Icons.js';
+import { SchoolBrandBlock } from '../app/SchoolBrandHeader.js';
+import { formatThaiPrintDate } from '../utils/scoreSummary.js';
 
 interface StudentScoreViewProps {
   api: ApiClient;
   token: string;
   initialStudent: AuthenticatedStudent;
+  schoolProfile: SchoolProfile;
   onSessionExpired?: () => void;
 }
 
@@ -52,6 +57,7 @@ export function StudentScoreView({
   api,
   token,
   initialStudent,
+  schoolProfile,
   onSessionExpired,
 }: StudentScoreViewProps) {
   const [selectedTermId, setSelectedTermId] = useState(initialStudent.termId);
@@ -111,10 +117,32 @@ export function StudentScoreView({
   ];
   const releasedPeriodKeys = activeScoreView?.releasedPeriodKeys ?? [];
   const assignments = activeScoreView?.assignments ?? [];
+  const canPrintSummary = Boolean(activeScoreView && releasedPeriodKeys.length > 0);
+  const printDateText = formatThaiPrintDate();
 
   return (
     <div className="stack">
       <section className="card student-identity-card">
+        {canPrintSummary && activeScoreView && (
+          <div
+            className="student-print-header print-only"
+            role="region"
+            aria-label="หัวเอกสารสรุปผลคะแนน"
+          >
+            <SchoolBrandBlock
+              schoolProfile={schoolProfile}
+              containerClassName="student-report-school-banner"
+              logoClassName="student-report-logo"
+              nameClassName="school-name-title"
+            />
+            <h2 className="student-print-title">สรุปผลคะแนนออนไลน์</h2>
+            <p className="student-print-meta">
+              ภาคเรียน {activeScoreView.selectedTerm.displayLabel} · วันที่พิมพ์{' '}
+              {printDateText}
+            </p>
+          </div>
+        )}
+
         <div className="row-between" style={{ gap: '1rem', flexWrap: 'wrap' }}>
           <div>
             <h1 className="section-title" style={{ marginBottom: '0.25rem' }}>
@@ -125,22 +153,37 @@ export function StudentScoreView({
               {student.room} · เลขที่ {student.seatNumber}
             </p>
           </div>
-          <label className="field" style={{ minWidth: '170px' }}>
-            <span>ภาคเรียน</span>
-            <select
-              aria-label="เลือกภาคเรียน"
-              value={selectedTermId}
-              onChange={(e) => setSelectedTermId(e.target.value)}
-              disabled={loading}
-            >
-              {availableTerms.map((term) => (
-                <option key={term.termId} value={term.termId}>
-                  {term.displayLabel}
-                  {term.isActive ? ' (ปัจจุบัน)' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div
+            className="row-actions no-print"
+            style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}
+          >
+            <label className="field" style={{ minWidth: '170px' }}>
+              <span>ภาคเรียน</span>
+              <select
+                aria-label="เลือกภาคเรียน"
+                value={selectedTermId}
+                onChange={(e) => setSelectedTermId(e.target.value)}
+                disabled={loading}
+              >
+                {availableTerms.map((term) => (
+                  <option key={term.termId} value={term.termId}>
+                    {term.displayLabel}
+                    {term.isActive ? ' (ปัจจุบัน)' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {canPrintSummary && (
+              <button
+                type="button"
+                className="btn-primary btn-compact"
+                onClick={() => window.print()}
+              >
+                <PrinterIcon className="ui-icon-sm" />
+                <span>พิมพ์ / บันทึก PDF</span>
+              </button>
+            )}
+          </div>
         </div>
       </section>
 
@@ -166,18 +209,21 @@ export function StudentScoreView({
           </p>
         </section>
       ) : activeScoreView && assignments.length === 0 ? (
-        <section className="card">
+        <article className="card student-score-document">
           <p className="subtitle" style={{ margin: 0 }}>
             ยังไม่มีรายวิชาที่สอนในห้องเรียนนี้สำหรับภาคเรียนที่เลือก
           </p>
-        </section>
+          <footer className="student-print-footer">
+            เอกสารตรวจสอบผลคะแนนออนไลน์ (ไม่เป็นทางการ)
+          </footer>
+        </article>
       ) : activeScoreView ? (
-        <section className="card">
+        <article className="card student-score-document">
           <div style={{ marginBottom: '0.85rem' }}>
             <h2 className="section-title" style={{ marginBottom: '0.15rem' }}>
               ผลคะแนนภาคเรียน {activeScoreView.selectedTerm.displayLabel}
             </h2>
-            <p className="subtitle" style={{ margin: 0, fontSize: '0.88rem' }}>
+            <p className="subtitle no-print" style={{ margin: 0, fontSize: '0.88rem' }}>
               แสดงเฉพาะช่วงคะแนนที่เปิดประกาศผลและรายวิชาที่ครูยืนยันส่งแล้ว
             </p>
           </div>
@@ -260,7 +306,11 @@ export function StudentScoreView({
               </tbody>
             </table>
           </div>
-        </section>
+
+          <footer className="student-print-footer">
+            เอกสารตรวจสอบผลคะแนนออนไลน์ (ไม่เป็นทางการ)
+          </footer>
+        </article>
       ) : null}
     </div>
   );

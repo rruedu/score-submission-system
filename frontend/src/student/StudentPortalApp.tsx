@@ -179,7 +179,7 @@ export function StudentPortalApp({ api }: StudentPortalAppProps) {
 
   return (
     <div className="student-portal-shell">
-      <header className="student-topbar">
+      <header className="student-topbar no-print">
         <div className="student-topbar-brand">
           <div className="brand-logo-box bg-gradient-flow">
             <BrandLogoBadge logoDataUrl={schoolProfile.logoDataUrl} />
@@ -217,15 +217,18 @@ export function StudentPortalApp({ api }: StudentPortalAppProps) {
 
       <main className="student-portal-main stack">
         {showChangePassword ? (
-          <ChangePasswordForm
-            onSubmit={handleVoluntaryPasswordChange}
-            onCancel={() => setShowChangePassword(false)}
-          />
+          <div className="no-print">
+            <ChangePasswordForm
+              onSubmit={handleVoluntaryPasswordChange}
+              onCancel={() => setShowChangePassword(false)}
+            />
+          </div>
         ) : (
           <StudentScoreView
             api={api}
             token={session.token}
             initialStudent={student}
+            schoolProfile={schoolProfile}
             onSessionExpired={clearLocalSession}
           />
         )}
