@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   GRADING_PERIOD_LABELS,
   GRADING_PERIOD_ORDER,
+  SUBMISSION_STATUS_LABELS,
   type ApiClient,
   type GradingPeriodKey,
   type SubmissionStatus,
@@ -21,12 +22,6 @@ interface AdminDashboardViewProps {
   token: string;
   onGoToTerms?: () => void;
 }
-
-const SUBMISSION_STATUS_LABELS: Record<SubmissionStatus, string> = {
-  not_started: 'ยังไม่เริ่ม',
-  draft: 'บันทึกร่าง',
-  submitted: 'ส่งแล้ว',
-};
 
 export function AdminDashboardView({
   api,

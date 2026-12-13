@@ -5,6 +5,7 @@ import {
   type ScoreCellUpdate,
   type TeachingAssignmentDetail,
 } from '@shared/index.js';
+import { parseScoreInput } from './scoreGrid.js';
 import {
   downloadCsvFile,
   downloadXlsxWorkbook,
@@ -193,24 +194,18 @@ export async function parseScoreFormFile(
         continue;
       }
 
-      const num = Number(rawCell);
-      if (!Number.isFinite(num) || Number.isNaN(num)) {
+      const parsedCell = parseScoreInput(rawCell, periodMeta.maxScore);
+      if (!parsedCell.valid) {
         errors.push(
-          `${GRADING_PERIOD_LABELS[periodMeta.periodKey]}: ค่า "${rawCell}" ไม่ใช่ตัวเลข`,
+          `${GRADING_PERIOD_LABELS[periodMeta.periodKey]}: ${parsedCell.error}`,
         );
         continue;
       }
-      if (num < 0 || num > periodMeta.maxScore) {
-        errors.push(
-          `${GRADING_PERIOD_LABELS[periodMeta.periodKey]}: ต้องอยู่ระหว่าง 0 ถึง ${periodMeta.maxScore}`,
-        );
-        continue;
-      }
-      if (before !== num) {
+      if (before !== parsedCell.numeric) {
         changes.push({
           periodKey: periodMeta.periodKey,
           before,
-          after: num,
+          after: parsedCell.numeric,
         });
       }
     }

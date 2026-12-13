@@ -9,10 +9,10 @@ import {
 } from 'react';
 import {
   GRADING_PERIOD_LABELS,
+  SUBMISSION_STATUS_LABELS,
   type ApiClient,
   type GradingPeriodKey,
   type ScoreCellUpdate,
-  type SubmissionStatus,
   type TeachingAssignmentDetail,
 } from '@shared/index.js';
 import {
@@ -25,7 +25,13 @@ import {
   downloadScoreFormCsv,
   downloadScoreFormXlsx,
 } from '../../utils/scoreForm.js';
-import { sumVisibleScores } from '../../utils/scoreSummary.js';
+import {
+  applyScoreGridPaste,
+  buildDraftCells,
+  cellKey,
+  deriveScoreGridState,
+  resolveNextGridCell,
+} from '../../utils/scoreGrid.js';
 import { useAcademicTerms } from '../useAcademicTerms.js';
 import { useCachedQuery, useTermAssignments } from '../useCachedQuery.js';
 import { ScoreFormImportSection } from './ScoreFormImportSection.js';
@@ -35,56 +41,6 @@ interface ScoreEntryGridViewProps {
   token: string;
   initialAssignmentId?: string;
   onDirtyChange?: (dirty: boolean) => void;
-}
-
-const SUBMISSION_STATUS_LABELS: Record<SubmissionStatus, string> = {
-  not_started: 'ยังไม่เริ่ม',
-  draft: 'บันทึกร่าง',
-  submitted: 'ส่งแล้ว',
-};
-
-function cellKey(studentId: string, periodKey: GradingPeriodKey): string {
-  return `${studentId}::${periodKey}`;
-}
-
-function formatScoreValue(value: number | null | undefined): string {
-  return value === null || value === undefined ? '' : String(value);
-}
-
-function validateCellDraft(
-  raw: string,
-  maxScore: number,
-): { valid: boolean; numeric: number | null; error: string | null } {
-  const trimmed = raw.trim();
-  if (trimmed === '') {
-    return { valid: true, numeric: null, error: null };
-  }
-  const num = Number(trimmed);
-  if (!Number.isFinite(num) || Number.isNaN(num)) {
-    return { valid: false, numeric: null, error: 'ต้องเป็นตัวเลข' };
-  }
-  if (num < 0 || num > maxScore) {
-    return {
-      valid: false,
-      numeric: null,
-      error: `ต้องอยู่ระหว่าง 0 ถึง ${maxScore}`,
-    };
-  }
-  return { valid: true, numeric: num, error: null };
-}
-
-function buildDraftCells(
-  detail: TeachingAssignmentDetail,
-): Record<string, string> {
-  const drafts: Record<string, string> = {};
-  for (const student of detail.students) {
-    for (const period of detail.assignment.visiblePeriods) {
-      drafts[cellKey(student.studentId, period.periodKey)] = formatScoreValue(
-        student.scores[period.periodKey],
-      );
-    }
-  }
-  return drafts;
 }
 
 export function ScoreEntryGridView({
@@ -159,52 +115,10 @@ export function ScoreEntryGridView({
     });
   };
 
-  const dirtyUpdates = useMemo<ScoreCellUpdate[]>(() => {
-    if (!detail) {
-      return [];
-    }
-    const updates: ScoreCellUpdate[] = [];
-    for (const student of detail.students) {
-      for (const period of detail.assignment.visiblePeriods) {
-        if (period.status !== 'open') {
-          continue;
-        }
-        const key = cellKey(student.studentId, period.periodKey);
-        const draftRaw = draftCells[key] ?? '';
-        const originalRaw = formatScoreValue(student.scores[period.periodKey]);
-        if (draftRaw.trim() === originalRaw.trim()) {
-          continue;
-        }
-        const parsed = validateCellDraft(draftRaw, period.maxScore);
-        updates.push({
-          studentId: student.studentId,
-          periodKey: period.periodKey,
-          value: parsed.valid ? parsed.numeric : null,
-        });
-      }
-    }
-    return updates;
-  }, [detail, draftCells]);
-
-  const cellErrors = useMemo(() => {
-    const errors: Record<string, string> = {};
-    if (!detail) {
-      return errors;
-    }
-    for (const student of detail.students) {
-      for (const period of detail.assignment.visiblePeriods) {
-        if (period.status !== 'open') {
-          continue;
-        }
-        const key = cellKey(student.studentId, period.periodKey);
-        const check = validateCellDraft(draftCells[key] ?? '', period.maxScore);
-        if (!check.valid && check.error) {
-          errors[key] = check.error;
-        }
-      }
-    }
-    return errors;
-  }, [detail, draftCells]);
+  const { dirtyUpdates, cellErrors, rowTotals, openPeriodsAllFilled } = useMemo(
+    () => deriveScoreGridState(detail, draftCells),
+    [detail, draftCells],
+  );
 
   const isDirty = dirtyUpdates.length > 0;
   const hasCellErrors = Object.keys(cellErrors).length > 0;
@@ -253,34 +167,9 @@ export function ScoreEntryGridView({
       return;
     }
     event.preventDefault();
-    const matrix = text
-      .replace(/\r\n/g, '\n')
-      .replace(/\r/g, '\n')
-      .split('\n')
-      .filter((line, idx, arr) => idx < arr.length - 1 || line !== '')
-      .map((line) => line.split('\t'));
-
-    const visiblePeriods = detail.assignment.visiblePeriods;
-    setDraftCells((prev) => {
-      const next = { ...prev };
-      for (let r = 0; r < matrix.length; r += 1) {
-        const student = detail.students[startRowIdx + r];
-        if (!student) {
-          continue;
-        }
-        const rowCells = matrix[r] ?? [];
-        for (let c = 0; c < rowCells.length; c += 1) {
-          const period = visiblePeriods[startPeriodIdx + c];
-          if (!period || period.status !== 'open') {
-            continue;
-          }
-          next[cellKey(student.studentId, period.periodKey)] = (
-            rowCells[c] ?? ''
-          ).trim();
-        }
-      }
-      return next;
-    });
+    setDraftCells((prev) =>
+      applyScoreGridPaste(detail, prev, startRowIdx, startPeriodIdx, text),
+    );
   };
 
   const handleCellKeyDown = (
@@ -291,29 +180,12 @@ export function ScoreEntryGridView({
     if (!detail) {
       return;
     }
-    let nextRow = rowIdx;
-    let nextCol = periodIdx;
-    if (event.key === 'ArrowDown' || event.key === 'Enter') {
-      nextRow += 1;
-    } else if (event.key === 'ArrowUp') {
-      nextRow -= 1;
-    } else if (event.key === 'ArrowRight') {
-      nextCol += 1;
-    } else if (event.key === 'ArrowLeft') {
-      nextCol -= 1;
-    } else {
-      return;
-    }
-
-    const targetStudent = detail.students[nextRow];
-    const targetPeriod = detail.assignment.visiblePeriods[nextCol];
-    if (!targetStudent || !targetPeriod) {
+    const nextKey = resolveNextGridCell(detail, rowIdx, periodIdx, event.key);
+    if (!nextKey) {
       return;
     }
     event.preventDefault();
-    cellInputRefs.current[
-      cellKey(targetStudent.studentId, targetPeriod.periodKey)
-    ]?.focus();
+    cellInputRefs.current[nextKey]?.focus();
   };
 
   const handleBatchSave = async () => {
@@ -427,7 +299,6 @@ export function ScoreEntryGridView({
 
   const visiblePeriods = detail?.assignment.visiblePeriods ?? [];
   const openPeriods = visiblePeriods.filter((p) => p.status === 'open');
-  const visibleKeys = visiblePeriods.map((p) => p.periodKey);
 
   return (
     <div className="stack">
@@ -563,14 +434,9 @@ export function ScoreEntryGridView({
             {openPeriods.length > 0 && (
               <div className="row-actions" style={{ flexWrap: 'wrap' }}>
                 {openPeriods.map((period) => {
-                  const allFilled =
-                    detail.students.length > 0 &&
-                    detail.students.every((student) => {
-                      const val =
-                        draftCells[cellKey(student.studentId, period.periodKey)] ??
-                        '';
-                      return val.trim() !== '';
-                    });
+                  const allFilled = Boolean(
+                    openPeriodsAllFilled[period.periodKey],
+                  );
                   return (
                     <button
                       key={period.periodKey}
@@ -604,18 +470,7 @@ export function ScoreEntryGridView({
                 </thead>
                 <tbody>
                   {detail.students.map((student, rowIdx) => {
-                    const draftNumeric: Partial<Record<GradingPeriodKey, number | null>> =
-                      {};
-                    for (const period of visiblePeriods) {
-                      const check = validateCellDraft(
-                        draftCells[cellKey(student.studentId, period.periodKey)] ?? '',
-                        period.maxScore,
-                      );
-                      draftNumeric[period.periodKey] = check.valid
-                        ? check.numeric
-                        : null;
-                    }
-                    const { total } = sumVisibleScores(draftNumeric, visibleKeys);
+                    const total = rowTotals[student.studentId] ?? null;
 
                     return (
                       <tr key={student.studentId}>

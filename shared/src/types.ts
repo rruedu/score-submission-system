@@ -107,6 +107,12 @@ export interface BulkStudentRowInput {
 
 export type SubmissionStatus = 'not_started' | 'draft' | 'submitted';
 
+export const SUBMISSION_STATUS_LABELS: Record<SubmissionStatus, string> = {
+  not_started: 'ยังไม่เริ่ม',
+  draft: 'บันทึกร่าง',
+  submitted: 'ส่งแล้ว',
+};
+
 export type MaxScoresByPeriod = Record<GradingPeriodKey, number>;
 export type OverrideUnlocksByPeriod = Partial<Record<GradingPeriodKey, boolean>>;
 export type SubmissionStatusByPeriod = Record<GradingPeriodKey, SubmissionStatus>;
@@ -254,48 +260,52 @@ export type ApiResponse<T> =
   | { ok: true; data: T }
   | { ok: false; error: ApiErrorPayload };
 
+const ALLOWED_IMAGE_DATA_URL_PATTERN =
+  /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,/i;
+
+function validateImageDataUrl(
+  rawDataUrl: string | null,
+  options: {
+    maxLength: number;
+    invalidFormatMessage: string;
+    tooLargeMessage: string;
+  },
+): string | null {
+  if (rawDataUrl === null || rawDataUrl.trim() === '') {
+    return null;
+  }
+  const trimmed = rawDataUrl.trim();
+  if (!ALLOWED_IMAGE_DATA_URL_PATTERN.test(trimmed)) {
+    throw new ApiError('VALIDATION_ERROR', options.invalidFormatMessage);
+  }
+  if (trimmed.length >= options.maxLength) {
+    throw new ApiError('VALIDATION_ERROR', options.tooLargeMessage);
+  }
+  return trimmed;
+}
+
 /** Validates an optional school logo Data URL across GAS and in-memory clients. */
 export function validateSchoolLogoDataUrl(
   logoDataUrl: string | null,
 ): string | null {
-  if (logoDataUrl === null || logoDataUrl.trim() === '') {
-    return null;
-  }
-  const trimmed = logoDataUrl.trim();
-  if (!/^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,/i.test(trimmed)) {
-    throw new ApiError(
-      'VALIDATION_ERROR',
+  return validateImageDataUrl(logoDataUrl, {
+    maxLength: SCHOOL_LOGO_MAX_DATA_URL_LENGTH,
+    invalidFormatMessage:
       'รูปแบบรูปภาพโลโก้ไม่ถูกต้อง (รองรับ PNG, JPG, WebP, GIF, SVG)',
-    );
-  }
-  if (trimmed.length >= SCHOOL_LOGO_MAX_DATA_URL_LENGTH) {
-    throw new ApiError(
-      'VALIDATION_ERROR',
+    tooLargeMessage:
       'ขนาดไฟล์โลโก้ใหญ่เกินกว่าที่ Google Sheets รองรับ กรุณาใช้รูปที่เล็กลง',
-    );
-  }
-  return trimmed;
+  });
 }
 
 /** Validates an optional Electronic Signature Data URL across GAS and in-memory clients. */
 export function validateSignatureDataUrl(
   signatureDataUrl: string | null,
 ): string | null {
-  if (signatureDataUrl === null || signatureDataUrl.trim() === '') {
-    return null;
-  }
-  const trimmed = signatureDataUrl.trim();
-  if (!/^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,/i.test(trimmed)) {
-    throw new ApiError(
-      'VALIDATION_ERROR',
+  return validateImageDataUrl(signatureDataUrl, {
+    maxLength: SIGNATURE_MAX_DATA_URL_LENGTH,
+    invalidFormatMessage:
       'รูปแบบไฟล์ลายเซ็นไม่ถูกต้อง (รองรับ PNG, JPG, WebP, GIF, SVG)',
-    );
-  }
-  if (trimmed.length >= SIGNATURE_MAX_DATA_URL_LENGTH) {
-    throw new ApiError(
-      'VALIDATION_ERROR',
+    tooLargeMessage:
       'ขนาดไฟล์ลายเซ็นใหญ่เกินกว่าที่ Google Sheets รองรับ กรุณาใช้รูปที่เล็กลงหรือวาดใหม่',
-    );
-  }
-  return trimmed;
+  });
 }
