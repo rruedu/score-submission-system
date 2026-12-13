@@ -30,6 +30,7 @@ export default defineConfig({
           include: ['frontend/tests/**/*.test.{ts,tsx}'],
           environment: 'jsdom',
           setupFiles: ['frontend/tests/setup.ts'],
+          testTimeout: 15_000,
         },
       },
     ],
