@@ -1,6 +1,8 @@
 import { createBackend } from './backend.js';
 import {
+  createGasCacheStore,
   createGasCryptoProvider,
+  createGasSecretStore,
   createGasSheetStore,
   createSystemClock,
 } from './gasAdapters.js';
@@ -13,7 +15,10 @@ function getRuntimeBackend() {
   const spreadsheetId =
     props.getProperty('SPREADSHEET_ID') ?? DEFAULT_SPREADSHEET_ID;
   const store = createGasSheetStore(spreadsheetId);
-  return createBackend(store, createGasCryptoProvider(), createSystemClock());
+  return createBackend(store, createGasCryptoProvider(), createSystemClock(), {
+    cache: createGasCacheStore(),
+    secrets: createGasSecretStore(),
+  });
 }
 
 function jsonResponse(data: unknown): GoogleAppsScript.Content.TextOutput {

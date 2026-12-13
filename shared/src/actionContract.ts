@@ -22,6 +22,8 @@ import type {
   SetGradingPeriodReleaseInput,
   SetGradingPeriodStatusInput,
   SetPeriodOverrideUnlockInput,
+  StudentChangePasswordInput,
+  StudentLoginInput,
   SubmitGradingPeriodInput,
   UpdateDirectorSignatureInput,
   UpdateMySignatureInput,
@@ -40,6 +42,7 @@ import {
   type AdminDashboardData,
   type AuditLogEntry,
   type AuthenticatedAccount,
+  type AuthenticatedStudent,
   type BulkImportResult,
   type BulkStudentRowInput,
   type BulkTeacherRowInput,
@@ -54,6 +57,7 @@ import {
   type RoomScoreReportData,
   type SchoolProfile,
   type SignatureDirectory,
+  type StudentLoginResult,
   type StudentRecord,
   type StudentStatus,
   type TeacherAccountSummary,
@@ -83,6 +87,13 @@ export interface ActionContractMap {
   getSession: { payload: TokenPayload; result: AuthenticatedAccount };
   logout: { payload: TokenPayload; result: null };
   changePassword: { payload: ChangePasswordInput; result: null };
+
+  studentLogin: { payload: StudentLoginInput; result: StudentLoginResult };
+  studentGetSession: { payload: TokenPayload; result: AuthenticatedStudent };
+  studentChangePassword: {
+    payload: StudentChangePasswordInput;
+    result: StudentLoginResult;
+  };
 
   listTeachers: { payload: TokenPayload; result: TeacherAccountSummary[] };
   createTeacher: { payload: CreateTeacherInput; result: TeacherAccountSummary };
@@ -492,6 +503,17 @@ export const ACTION_DECODERS: ActionDecoderMap = {
     newPassword: requireString(p, 'newPassword'),
   }),
 
+  studentLogin: (p) => ({
+    studentCode: requireString(p, 'studentCode'),
+    password: requireString(p, 'password'),
+  }),
+  studentGetSession: decodeToken,
+  studentChangePassword: (p) => ({
+    token: requireString(p, 'token'),
+    currentPassword: optionalString(p, 'currentPassword'),
+    newPassword: requireString(p, 'newPassword'),
+  }),
+
   listTeachers: decodeToken,
   createTeacher: (p) => ({
     token: requireString(p, 'token'),
@@ -678,6 +700,12 @@ export function createApiClient(transport: ActionTransport): ApiClient {
     changePassword: async (input) => {
       await transport.invoke('changePassword', input);
     },
+
+    studentLogin: (input) => transport.invoke('studentLogin', input),
+    studentGetSession: (token) =>
+      transport.invoke('studentGetSession', { token }),
+    studentChangePassword: (input) =>
+      transport.invoke('studentChangePassword', input),
 
     listTeachers: (token) => transport.invoke('listTeachers', { token }),
     createTeacher: (input) => transport.invoke('createTeacher', input),

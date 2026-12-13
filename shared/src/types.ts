@@ -6,6 +6,32 @@ export const AUTH_LIMITS = {
   MIN_PASSWORD_LENGTH: 6,
 } as const;
 
+export const STUDENT_AUTH_LIMITS = {
+  SESSION_DURATION_MS: 2 * 60 * 60 * 1000,
+  MIN_PASSWORD_LENGTH: 6,
+  MAX_FAILED_ATTEMPTS: 5,
+  LOCKOUT_DURATION_SECONDS: 15 * 60,
+} as const;
+
+export type StudentSessionScope = 'active' | 'must_change_password';
+
+export interface AuthenticatedStudent {
+  studentCode: string;
+  fullName: string;
+  gradeLevel: string;
+  room: string;
+  seatNumber: number;
+  termId: string;
+  termDisplayLabel: string;
+  scope: StudentSessionScope;
+}
+
+export interface StudentLoginResult {
+  token: string;
+  expiresAt: string;
+  student: AuthenticatedStudent;
+}
+
 export interface AuthenticatedAccount {
   id: string;
   username: string;
@@ -272,6 +298,7 @@ export type ApiErrorCode =
   | 'FORBIDDEN'
   | 'INVALID_CREDENTIALS'
   | 'ACCOUNT_DISABLED'
+  | 'RATE_LIMITED'
   | 'VALIDATION_ERROR'
   | 'CONFLICT'
   | 'NOT_FOUND'

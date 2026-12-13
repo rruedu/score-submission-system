@@ -12,7 +12,7 @@ import {
   validatePasswordStrength,
   type ServiceContext,
 } from './context.js';
-import { SHEET_HEADERS, type SheetName } from './sheetStore.js';
+import { INITIAL_WORKBOOK_SHEETS, SHEET_HEADERS } from './sheetStore.js';
 
 export interface SetupWorkbookInput {
   initialAdminUsername: string;
@@ -28,7 +28,7 @@ export function createAuthService(ctx: ServiceContext) {
   return {
     setupWorkbook(input: SetupWorkbookInput): SetupWorkbookResult {
       return ctx.store.withLock(() => {
-        for (const sheetName of Object.keys(SHEET_HEADERS) as SheetName[]) {
+        for (const sheetName of INITIAL_WORKBOOK_SHEETS) {
           ctx.store.ensureSheet(sheetName, SHEET_HEADERS[sheetName]);
         }
 

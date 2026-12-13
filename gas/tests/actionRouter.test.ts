@@ -12,10 +12,13 @@ import { createInMemorySheetStore } from '../src/sheetStore.js';
 import { createNodeCryptoProvider, createTestClock } from './testPorts.js';
 
 describe('Shared Action Contract & GAS Router', () => {
-  it('lists all 39 canonical actions in ACTION_NAMES', () => {
-    expect(ACTION_NAMES).toHaveLength(39);
-    expect(new Set(ACTION_NAMES).size).toBe(39);
+  it('lists all 42 canonical actions in ACTION_NAMES', () => {
+    expect(ACTION_NAMES).toHaveLength(42);
+    expect(new Set(ACTION_NAMES).size).toBe(42);
     expect(ACTION_NAMES).toContain('setGradingPeriodRelease');
+    expect(ACTION_NAMES).toContain('studentLogin');
+    expect(ACTION_NAMES).toContain('studentGetSession');
+    expect(ACTION_NAMES).toContain('studentChangePassword');
   });
 
   it('rejects unknown enum values instead of silently coercing them', () => {
@@ -172,6 +175,27 @@ describe('Shared Action Contract & GAS Router', () => {
       termId: 'term-1',
       periodKey: 'midterm',
       released: true,
+    });
+
+    expect(
+      decodeActionPayload('studentLogin', {
+        studentCode: '69001',
+        password: '69001',
+      }),
+    ).toEqual({
+      studentCode: '69001',
+      password: '69001',
+    });
+
+    expect(
+      decodeActionPayload('studentChangePassword', {
+        token: 'st1.abc.def',
+        newPassword: 'MyNewPassword1',
+      }),
+    ).toEqual({
+      token: 'st1.abc.def',
+      currentPassword: undefined,
+      newPassword: 'MyNewPassword1',
     });
   });
 

@@ -4,6 +4,7 @@ import type {
   AdminDashboardData,
   AuditLogEntry,
   AuthenticatedAccount,
+  AuthenticatedStudent,
   BulkImportResult,
   BulkStudentRowInput,
   BulkTeacherRowInput,
@@ -18,6 +19,7 @@ import type {
   RoomScoreReportData,
   SchoolProfile,
   SignatureDirectory,
+  StudentLoginResult,
   StudentRecord,
   StudentStatus,
   TeacherAccountSummary,
@@ -34,6 +36,17 @@ export interface LoginInput {
 export interface ChangePasswordInput {
   token: string;
   currentPassword: string;
+  newPassword: string;
+}
+
+export interface StudentLoginInput {
+  studentCode: string;
+  password: string;
+}
+
+export interface StudentChangePasswordInput {
+  token: string;
+  currentPassword?: string;
   newPassword: string;
 }
 
@@ -237,6 +250,12 @@ export interface ApiClient {
   getSession(token: string): Promise<AuthenticatedAccount>;
   logout(token: string): Promise<void>;
   changePassword(input: ChangePasswordInput): Promise<void>;
+
+  studentLogin(input: StudentLoginInput): Promise<StudentLoginResult>;
+  studentGetSession(token: string): Promise<AuthenticatedStudent>;
+  studentChangePassword(
+    input: StudentChangePasswordInput,
+  ): Promise<StudentLoginResult>;
 
   listTeachers(token: string): Promise<TeacherAccountSummary[]>;
   createTeacher(input: CreateTeacherInput): Promise<TeacherAccountSummary>;

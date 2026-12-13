@@ -1691,3 +1691,60 @@ body {
     print-color-adjust: exact;
   }
 }
+
+/* Portal switch link on login cards */
+.auth-switch-footer {
+  margin-top: 1.25rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--border-soft);
+  text-align: center;
+}
+
+.auth-switch-link {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+
+.auth-switch-link:hover {
+  color: var(--purple-700);
+  text-decoration: underline;
+}
+
+/* Student Portal shell (mobile-first) */
+.student-portal-shell {
+  min-height: 100vh;
+  background: var(--surface-bg);
+}
+
+.student-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.85rem 1.25rem;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.student-topbar-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.student-portal-main {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 1.25rem;
+}
+
+.student-identity-card {
+  background: linear-gradient(135deg, #ffffff 0%, #faf5ff 100%);
+}

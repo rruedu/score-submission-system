@@ -14,4 +14,12 @@ export default defineConfig({
       '@shared': path.resolve(rootDir, 'shared/src'),
     },
   },
+  build: {
+    rollupOptions: {
+      input: {
+        main: path.resolve(frontendDir, 'index.html'),
+        student: path.resolve(frontendDir, 'student/index.html'),
+      },
+    },
+  },
 });

@@ -5,9 +5,9 @@ import { hashPassword } from '@gas/context.js';
 import type { Clock, CryptoProvider } from '@gas/ports.js';
 import { handleAction, type ActionEnvelope } from '@gas/router.js';
 import {
+  INITIAL_WORKBOOK_SHEETS,
   SHEET_HEADERS,
   createInMemorySheetStore,
-  type SheetName,
 } from '@gas/sheetStore.js';
 import { createHttpApiClient } from '../src/api/httpApiClient.js';
 
@@ -29,6 +29,12 @@ function createTestCrypto(): CryptoProvider {
   return {
     sha256Hex(input: string) {
       return nodeCrypto.createHash('sha256').update(input, 'utf8').digest('hex');
+    },
+    hmacSha256Hex(secret: string, input: string) {
+      return nodeCrypto
+        .createHmac('sha256', secret)
+        .update(input, 'utf8')
+        .digest('hex');
     },
     randomHex(byteLength: number) {
       return nodeCrypto.randomBytes(byteLength).toString('hex');
@@ -56,7 +62,7 @@ export function createTestApiClient(
   const crypto = createTestCrypto();
   const store = createInMemorySheetStore();
 
-  for (const sheetName of Object.keys(SHEET_HEADERS) as SheetName[]) {
+  for (const sheetName of INITIAL_WORKBOOK_SHEETS) {
     store.ensureSheet(sheetName, SHEET_HEADERS[sheetName]);
   }
 

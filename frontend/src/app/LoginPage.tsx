@@ -86,6 +86,15 @@ export function LoginPage({ schoolProfile, onLogin }: LoginPageProps) {
             {submitting ? 'กำลังตรวจสอบ...' : 'เข้าสู่ระบบ'}
           </button>
         </form>
+
+        <div className="auth-switch-footer">
+          <a
+            href={`${import.meta.env.BASE_URL}student/`}
+            className="auth-switch-link"
+          >
+            สำหรับนักเรียน: เข้าสู่พอร์ทัลนักเรียน
+          </a>
+        </div>
       </section>
     </main>
   );

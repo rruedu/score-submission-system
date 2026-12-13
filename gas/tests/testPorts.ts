@@ -21,6 +21,12 @@ export function createNodeCryptoProvider(): CryptoProvider {
     sha256Hex(input: string) {
       return crypto.createHash('sha256').update(input, 'utf8').digest('hex');
     },
+    hmacSha256Hex(secret: string, input: string) {
+      return crypto
+        .createHmac('sha256', secret)
+        .update(input, 'utf8')
+        .digest('hex');
+    },
     randomHex(byteLength: number) {
       return crypto.randomBytes(byteLength).toString('hex');
     },

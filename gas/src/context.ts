@@ -4,13 +4,20 @@ import {
   type AccountRole,
   type AuthenticatedAccount,
 } from '@shared/index.js';
-import type { Clock, CryptoProvider } from './ports.js';
+import type {
+  CacheStore,
+  Clock,
+  CryptoProvider,
+  SecretStore,
+} from './ports.js';
 import type { SheetRow, SheetStore } from './sheetStore.js';
 
 export interface ServiceContext {
   store: SheetStore;
   crypto: CryptoProvider;
   clock: Clock;
+  cache: CacheStore;
+  secrets: SecretStore;
 }
 
 export function hashPassword(

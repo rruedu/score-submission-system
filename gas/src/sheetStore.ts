@@ -9,7 +9,8 @@ export type SheetName =
   | 'AuditLogs'
   | 'Settings'
   | 'TeacherSignatures'
-  | 'RoomAdvisors';
+  | 'RoomAdvisors'
+  | 'StudentAccounts';
 
 export type SheetRow = Record<string, string>;
 
@@ -108,7 +109,31 @@ export const SHEET_HEADERS: Record<SheetName, readonly string[]> = {
     'updated_at',
     'updated_by',
   ],
+  StudentAccounts: [
+    'student_code',
+    'salt',
+    'password_hash',
+    'must_change_password',
+    'password_updated_at',
+    'updated_at',
+    'updated_by',
+  ],
 };
+
+/** Sheets initialized eagerly by setupWorkbook; StudentAccounts is created lazily on first password write. */
+export const INITIAL_WORKBOOK_SHEETS: readonly SheetName[] = [
+  'Users',
+  'Terms',
+  'PeriodControls',
+  'Students',
+  'TeachingAssignments',
+  'Scores',
+  'Sessions',
+  'AuditLogs',
+  'Settings',
+  'TeacherSignatures',
+  'RoomAdvisors',
+];
 
 export interface UpsertRowsOptions {
   merge?: (existing: SheetRow, incoming: SheetRow) => SheetRow;

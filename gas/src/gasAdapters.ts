@@ -1,4 +1,9 @@
-import type { Clock, CryptoProvider } from './ports.js';
+import type {
+  CacheStore,
+  Clock,
+  CryptoProvider,
+  SecretStore,
+} from './ports.js';
 import {
   applyUpsertRows,
   findMissingHeaders,
@@ -287,6 +292,14 @@ export function createGasCryptoProvider(): CryptoProvider {
       );
       return bytesToHex(digest);
     },
+    hmacSha256Hex(secret: string, input: string) {
+      const signature = Utilities.computeHmacSha256Signature(
+        input,
+        secret,
+        Utilities.Charset.UTF_8,
+      );
+      return bytesToHex(signature);
+    },
     randomHex(byteLength: number) {
       let hex = '';
       while (hex.length < byteLength * 2) {
@@ -304,6 +317,61 @@ export function createSystemClock(): Clock {
   return {
     now() {
       return new Date();
+    },
+  };
+}
+
+const GAS_MAX_CACHE_TTL_SECONDS = 21_600;
+
+export function createGasCacheStore(): CacheStore {
+  const cache = CacheService.getScriptCache();
+  return {
+    get(key: string): string | null {
+      return cache.get(key);
+    },
+    put(key: string, value: string, ttlSeconds: number): void {
+      const clamped = Math.min(
+        GAS_MAX_CACHE_TTL_SECONDS,
+        Math.max(1, Math.floor(ttlSeconds)),
+      );
+      cache.put(key, value, clamped);
+    },
+    remove(key: string): void {
+      cache.remove(key);
+    },
+  };
+}
+
+const SIGNING_SECRET_PROPERTY = 'STUDENT_TOKEN_SIGNING_SECRET';
+
+export function createGasSecretStore(): SecretStore {
+  let cachedSecret: string | null = null;
+  return {
+    getOrCreateSigningSecret(generate: () => string): string {
+      if (cachedSecret) {
+        return cachedSecret;
+      }
+      const props = PropertiesService.getScriptProperties();
+      const existing = props.getProperty(SIGNING_SECRET_PROPERTY);
+      if (existing) {
+        cachedSecret = existing;
+        return existing;
+      }
+      const lock = LockService.getScriptLock();
+      lock.waitLock(LOCK_WAIT_MS);
+      try {
+        const rechecked = props.getProperty(SIGNING_SECRET_PROPERTY);
+        if (rechecked) {
+          cachedSecret = rechecked;
+          return rechecked;
+        }
+        const created = generate();
+        props.setProperty(SIGNING_SECRET_PROPERTY, created);
+        cachedSecret = created;
+        return created;
+      } finally {
+        lock.releaseLock();
+      }
     },
   };
 }

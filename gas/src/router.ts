@@ -33,6 +33,10 @@ const ACTION_HANDLERS: ActionHandlerMap = {
     return null;
   },
 
+  studentLogin: (b, p) => b.studentLogin(p),
+  studentGetSession: (b, p) => b.studentGetSession(p.token),
+  studentChangePassword: (b, p) => b.studentChangePassword(p),
+
   listTeachers: (b, p) => b.listTeachers(p.token),
   createTeacher: (b, p) => b.createTeacher(p),
   updateTeacher: (b, p) => b.updateTeacher(p),
