@@ -15,6 +15,7 @@ import { createSchoolProfileService } from './schoolProfileService.js';
 import { createSignatureService } from './signatureService.js';
 import type { SheetStore } from './sheetStore.js';
 import { createStudentAuthService } from './studentAuthService.js';
+import { createStudentPortalService } from './studentPortalService.js';
 import { createStudentRosterService } from './studentRosterService.js';
 import { createTeacherAccountService } from './teacherAccountService.js';
 import { createTermPeriodService } from './termPeriodService.js';
@@ -42,6 +43,7 @@ export function createBackend(
   return {
     ...createAuthService(ctx),
     ...createStudentAuthService(ctx),
+    ...createStudentPortalService(ctx),
     ...createTeacherAccountService(ctx),
     ...createTermPeriodService(ctx),
     ...createStudentRosterService(ctx),

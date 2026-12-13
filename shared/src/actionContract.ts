@@ -23,6 +23,7 @@ import type {
   SetGradingPeriodStatusInput,
   SetPeriodOverrideUnlockInput,
   StudentChangePasswordInput,
+  StudentGetScoreViewInput,
   StudentLoginInput,
   SubmitGradingPeriodInput,
   UpdateDirectorSignatureInput,
@@ -59,6 +60,7 @@ import {
   type SignatureDirectory,
   type StudentLoginResult,
   type StudentRecord,
+  type StudentScoreViewData,
   type StudentStatus,
   type TeacherAccountSummary,
   type TeacherSignatureEntry,
@@ -93,6 +95,10 @@ export interface ActionContractMap {
   studentChangePassword: {
     payload: StudentChangePasswordInput;
     result: StudentLoginResult;
+  };
+  studentGetScoreView: {
+    payload: StudentGetScoreViewInput;
+    result: StudentScoreViewData;
   };
 
   listTeachers: { payload: TokenPayload; result: TeacherAccountSummary[] };
@@ -513,6 +519,10 @@ export const ACTION_DECODERS: ActionDecoderMap = {
     currentPassword: optionalString(p, 'currentPassword'),
     newPassword: requireString(p, 'newPassword'),
   }),
+  studentGetScoreView: (p) => ({
+    token: requireString(p, 'token'),
+    termId: optionalString(p, 'termId'),
+  }),
 
   listTeachers: decodeToken,
   createTeacher: (p) => ({
@@ -706,6 +716,8 @@ export function createApiClient(transport: ActionTransport): ApiClient {
       transport.invoke('studentGetSession', { token }),
     studentChangePassword: (input) =>
       transport.invoke('studentChangePassword', input),
+    studentGetScoreView: (input) =>
+      transport.invoke('studentGetScoreView', input),
 
     listTeachers: (token) => transport.invoke('listTeachers', { token }),
     createTeacher: (input) => transport.invoke('createTeacher', input),

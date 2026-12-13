@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   DEFAULT_DIRECTOR_TITLE,
   type ApiClient,
@@ -14,6 +14,7 @@ import {
 } from '../utils/popup.js';
 import { StudentForcePasswordChangeView } from './StudentForcePasswordChangeView.js';
 import { StudentLoginPage } from './StudentLoginPage.js';
+import { StudentScoreView } from './StudentScoreView.js';
 
 export const STUDENT_SESSION_TOKEN_KEY = 'score_system_student_session_token';
 
@@ -130,6 +131,12 @@ export function StudentPortalApp({ api }: StudentPortalAppProps) {
     await applyPasswordChange(newPassword, currentPassword);
   };
 
+  const clearLocalSession = useCallback(() => {
+    window.localStorage.removeItem(STUDENT_SESSION_TOKEN_KEY);
+    setShowChangePassword(false);
+    setSession(null);
+  }, []);
+
   const handleLogout = async () => {
     const confirmed = await confirmDialog(
       'ต้องการออกจากระบบใช่หรือไม่?',
@@ -139,15 +146,8 @@ export function StudentPortalApp({ api }: StudentPortalAppProps) {
     if (!confirmed) {
       return;
     }
-    window.localStorage.removeItem(STUDENT_SESSION_TOKEN_KEY);
-    setShowChangePassword(false);
-    setSession(null);
+    clearLocalSession();
     showSuccessToast('ออกจากระบบเรียบร้อยแล้ว');
-  };
-
-  const handleCancelForcePassword = () => {
-    window.localStorage.removeItem(STUDENT_SESSION_TOKEN_KEY);
-    setSession(null);
   };
 
   if (restoring) {
@@ -170,7 +170,7 @@ export function StudentPortalApp({ api }: StudentPortalAppProps) {
         schoolProfile={schoolProfile}
         student={session.student}
         onSubmit={handleFirstPasswordChange}
-        onCancel={handleCancelForcePassword}
+        onCancel={clearLocalSession}
       />
     );
   }
@@ -216,36 +216,18 @@ export function StudentPortalApp({ api }: StudentPortalAppProps) {
       </header>
 
       <main className="student-portal-main stack">
-        <section className="card student-identity-card">
-          <div className="row-between">
-            <div>
-              <h1 className="section-title" style={{ marginBottom: '0.25rem' }}>
-                {student.fullName}
-              </h1>
-              <p className="subtitle" style={{ margin: 0 }}>
-                รหัสนักเรียน {student.studentCode} · ชั้น {student.gradeLevel}/
-                {student.room} · เลขที่ {student.seatNumber}
-              </p>
-            </div>
-            <span className="badge badge-success">
-              ภาคเรียน {student.termDisplayLabel}
-            </span>
-          </div>
-        </section>
-
         {showChangePassword ? (
           <ChangePasswordForm
             onSubmit={handleVoluntaryPasswordChange}
             onCancel={() => setShowChangePassword(false)}
           />
         ) : (
-          <section className="card">
-            <h2 className="section-title">ยินดีต้อนรับเข้าสู่พอร์ทัลนักเรียน</h2>
-            <p className="subtitle" style={{ marginBottom: 0 }}>
-              บัญชีนักเรียนของคุณพร้อมใช้งานแล้ว
-              คุณสามารถเปลี่ยนรหัสผ่านหรือออกจากระบบได้จากแถบด้านบน
-            </p>
-          </section>
+          <StudentScoreView
+            api={api}
+            token={session.token}
+            initialStudent={student}
+            onSessionExpired={clearLocalSession}
+          />
         )}
       </main>
     </div>

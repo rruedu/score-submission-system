@@ -215,7 +215,7 @@ function verifyStudentSession(
   };
 }
 
-function requireActiveStudentSession(
+export function requireActiveStudentSession(
   ctx: ServiceContext,
   token: string,
 ): AuthenticatedStudent {

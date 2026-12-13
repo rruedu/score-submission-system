@@ -12,13 +12,14 @@ import { createInMemorySheetStore } from '../src/sheetStore.js';
 import { createNodeCryptoProvider, createTestClock } from './testPorts.js';
 
 describe('Shared Action Contract & GAS Router', () => {
-  it('lists all 42 canonical actions in ACTION_NAMES', () => {
-    expect(ACTION_NAMES).toHaveLength(42);
-    expect(new Set(ACTION_NAMES).size).toBe(42);
+  it('lists all 43 canonical actions in ACTION_NAMES', () => {
+    expect(ACTION_NAMES).toHaveLength(43);
+    expect(new Set(ACTION_NAMES).size).toBe(43);
     expect(ACTION_NAMES).toContain('setGradingPeriodRelease');
     expect(ACTION_NAMES).toContain('studentLogin');
     expect(ACTION_NAMES).toContain('studentGetSession');
     expect(ACTION_NAMES).toContain('studentChangePassword');
+    expect(ACTION_NAMES).toContain('studentGetScoreView');
   });
 
   it('rejects unknown enum values instead of silently coercing them', () => {
@@ -196,6 +197,25 @@ describe('Shared Action Contract & GAS Router', () => {
       token: 'st1.abc.def',
       currentPassword: undefined,
       newPassword: 'MyNewPassword1',
+    });
+
+    expect(
+      decodeActionPayload('studentGetScoreView', {
+        token: 'st1.abc.def',
+      }),
+    ).toEqual({
+      token: 'st1.abc.def',
+      termId: undefined,
+    });
+
+    expect(
+      decodeActionPayload('studentGetScoreView', {
+        token: 'st1.abc.def',
+        termId: 'term-1',
+      }),
+    ).toEqual({
+      token: 'st1.abc.def',
+      termId: 'term-1',
     });
   });
 

@@ -36,6 +36,7 @@ const ACTION_HANDLERS: ActionHandlerMap = {
   studentLogin: (b, p) => b.studentLogin(p),
   studentGetSession: (b, p) => b.studentGetSession(p.token),
   studentChangePassword: (b, p) => b.studentChangePassword(p),
+  studentGetScoreView: (b, p) => b.studentGetScoreView(p),
 
   listTeachers: (b, p) => b.listTeachers(p.token),
   createTeacher: (b, p) => b.createTeacher(p),

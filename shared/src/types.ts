@@ -15,12 +15,15 @@ export const STUDENT_AUTH_LIMITS = {
 
 export type StudentSessionScope = 'active' | 'must_change_password';
 
-export interface AuthenticatedStudent {
+export interface StudentPortalProfile {
   studentCode: string;
   fullName: string;
   gradeLevel: string;
   room: string;
   seatNumber: number;
+}
+
+export interface AuthenticatedStudent extends StudentPortalProfile {
   termId: string;
   termDisplayLabel: string;
   scope: StudentSessionScope;
@@ -30,6 +33,43 @@ export interface StudentLoginResult {
   token: string;
   expiresAt: string;
   student: AuthenticatedStudent;
+}
+
+export interface StudentTermOption {
+  termId: string;
+  displayLabel: string;
+  isActive: boolean;
+}
+
+export type StudentPeriodScoreCell =
+  | {
+      status: 'pending';
+      maxScore: number;
+    }
+  | {
+      status: 'submitted';
+      value: number | null;
+      maxScore: number;
+      isBelowHalf: boolean;
+    };
+
+export interface StudentPortalAssignmentRow {
+  assignmentId: string;
+  subjectCode: string;
+  subjectName: string;
+  teacherName: string;
+  periods: Partial<Record<GradingPeriodKey, StudentPeriodScoreCell>>;
+  releasedEarnedTotal: number | null;
+  releasedMaxTotal: number;
+  hasBelowHalf: boolean;
+}
+
+export interface StudentScoreViewData {
+  selectedTerm: StudentTermOption;
+  availableTerms: StudentTermOption[];
+  student: StudentPortalProfile;
+  releasedPeriodKeys: GradingPeriodKey[];
+  assignments: StudentPortalAssignmentRow[];
 }
 
 export interface AuthenticatedAccount {

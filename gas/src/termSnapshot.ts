@@ -65,6 +65,15 @@ export function sortStudents(a: StudentRecord, b: StudentRecord): number {
   );
 }
 
+export function compareAssignmentRows(a: SheetRow, b: SheetRow): number {
+  return (
+    (a.subject_code ?? '').localeCompare(b.subject_code ?? '', 'th', {
+      numeric: true,
+    }) ||
+    (a.subject_name ?? '').localeCompare(b.subject_name ?? '', 'th')
+  );
+}
+
 export function parsePeriodStatus(
   raw: string | undefined,
 ): GradingPeriodStatus {
@@ -574,13 +583,7 @@ export function loadTermSnapshot(
 
     const matchingAssignments = assignmentRows
       .filter((a) => a.grade_level === gradeLevel && a.room === room)
-      .sort(
-        (a, b) =>
-          (a.subject_code ?? '').localeCompare(b.subject_code ?? '', 'th', {
-            numeric: true,
-          }) ||
-          (a.subject_name ?? '').localeCompare(b.subject_name ?? '', 'th'),
-      );
+      .sort(compareAssignmentRows);
 
     const assignments: RoomScoreReportAssignment[] = matchingAssignments.map(
       (row) => {

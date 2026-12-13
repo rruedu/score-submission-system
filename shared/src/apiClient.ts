@@ -21,6 +21,7 @@ import type {
   SignatureDirectory,
   StudentLoginResult,
   StudentRecord,
+  StudentScoreViewData,
   StudentStatus,
   TeacherAccountSummary,
   TeacherSignatureEntry,
@@ -48,6 +49,11 @@ export interface StudentChangePasswordInput {
   token: string;
   currentPassword?: string;
   newPassword: string;
+}
+
+export interface StudentGetScoreViewInput {
+  token: string;
+  termId?: string;
 }
 
 export interface CreateTeacherInput {
@@ -256,6 +262,9 @@ export interface ApiClient {
   studentChangePassword(
     input: StudentChangePasswordInput,
   ): Promise<StudentLoginResult>;
+  studentGetScoreView(
+    input: StudentGetScoreViewInput,
+  ): Promise<StudentScoreViewData>;
 
   listTeachers(token: string): Promise<TeacherAccountSummary[]>;
   createTeacher(input: CreateTeacherInput): Promise<TeacherAccountSummary>;
