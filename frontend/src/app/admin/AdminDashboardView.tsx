@@ -8,6 +8,7 @@ import {
   type SubmissionStatus,
   type TeachingAssignmentDetail,
 } from '@shared/index.js';
+import { projectAdminDashboard } from '../../utils/adminDashboard.js';
 import {
   downloadConsolidatedXlsx,
   downloadSingleAssignmentXlsx,
@@ -74,96 +75,18 @@ export function AdminDashboardView({
     await loadDashboard({ manual: true });
   };
 
-  const distinctGrades = useMemo(
+  const projection = useMemo(
     () =>
-      [...new Set(dashboard?.items.map((i) => i.assignment.gradeLevel) ?? [])].sort(),
-    [dashboard],
+      projectAdminDashboard(dashboard, {
+        gradeLevel: gradeFilter,
+        room: roomFilter,
+        teacherName: teacherFilter,
+        periodKey: periodFilter,
+        status: statusFilter,
+      }),
+    [dashboard, gradeFilter, roomFilter, teacherFilter, periodFilter, statusFilter],
   );
-  const distinctRooms = useMemo(
-    () =>
-      [...new Set(dashboard?.items.map((i) => i.assignment.room) ?? [])].sort((a, b) =>
-        a.localeCompare(b, 'th', { numeric: true }),
-      ),
-    [dashboard],
-  );
-  const distinctTeachers = useMemo(
-    () =>
-      [...new Set(dashboard?.items.map((i) => i.assignment.teacherName) ?? [])].sort(),
-    [dashboard],
-  );
-
-  const filteredItems = useMemo(() => {
-    if (!dashboard) {
-      return [];
-    }
-    return dashboard.items.filter(({ assignment }) => {
-      if (gradeFilter && assignment.gradeLevel !== gradeFilter) {
-        return false;
-      }
-      if (roomFilter && assignment.room !== roomFilter) {
-        return false;
-      }
-      if (teacherFilter && assignment.teacherName !== teacherFilter) {
-        return false;
-      }
-      if (statusFilter) {
-        if (periodFilter) {
-          if (assignment.submissionStatuses[periodFilter] !== statusFilter) {
-            return false;
-          }
-        } else if (
-          !GRADING_PERIOD_ORDER.some(
-            (pk) => assignment.submissionStatuses[pk] === statusFilter,
-          )
-        ) {
-          return false;
-        }
-      }
-      return true;
-    });
-  }, [dashboard, gradeFilter, roomFilter, teacherFilter, periodFilter, statusFilter]);
-
-  const kpiSummary = useMemo(() => {
-    const visibleControlKeys = (dashboard?.term.periodControls ?? [])
-      .filter((c) => c.status !== 'hidden')
-      .map((c) => c.periodKey);
-    const targetPeriods: GradingPeriodKey[] = periodFilter
-      ? [periodFilter]
-      : visibleControlKeys.length > 0
-        ? visibleControlKeys
-        : [...GRADING_PERIOD_ORDER];
-
-    let totalSlots = 0;
-    let submittedSlots = 0;
-    let draftSlots = 0;
-    let notStartedSlots = 0;
-
-    for (const { assignment } of filteredItems) {
-      for (const pk of targetPeriods) {
-        totalSlots += 1;
-        const st = assignment.submissionStatuses[pk];
-        if (st === 'submitted') {
-          submittedSlots += 1;
-        } else if (st === 'draft') {
-          draftSlots += 1;
-        } else {
-          notStartedSlots += 1;
-        }
-      }
-    }
-
-    const submittedPercent =
-      totalSlots > 0 ? Math.round((submittedSlots / totalSlots) * 100) : 0;
-
-    return {
-      assignmentCount: filteredItems.length,
-      totalSlots,
-      submittedSlots,
-      draftSlots,
-      notStartedSlots,
-      submittedPercent,
-    };
-  }, [dashboard, filteredItems, periodFilter]);
+  const { grades, rooms, teachers, effectiveFilter, rows, kpi } = projection;
 
   const handleToggleOverride = async (
     assignmentId: string,
@@ -222,7 +145,9 @@ export function AdminDashboardView({
   };
 
   const handleExportConsolidated = async () => {
-    if (!selectedTermId || !gradeFilter || !roomFilter) {
+    const targetGrade = effectiveFilter.gradeLevel;
+    const targetRoom = effectiveFilter.room;
+    if (!selectedTermId || !targetGrade || !targetRoom) {
       const msg = 'กรุณาเลือกทั้งระดับชั้นและห้องก่อนส่งออกสรุปรวมทั้งห้อง';
       setErrorMessage(msg);
       await showErrorModal(msg);
@@ -239,8 +164,8 @@ export function AdminDashboardView({
         api.getConsolidatedExportData({
           token,
           termId: selectedTermId,
-          gradeLevel: gradeFilter,
-          room: roomFilter,
+          gradeLevel: targetGrade,
+          room: targetRoom,
         }),
     });
     if (data) {
@@ -328,26 +253,26 @@ export function AdminDashboardView({
       >
         <div className="kpi-stat-card">
           <span className="kpi-stat-label">รายวิชาที่สอน (ตามตัวกรอง)</span>
-          <strong className="kpi-stat-value">{kpiSummary.assignmentCount}</strong>
+          <strong className="kpi-stat-value">{kpi.assignmentCount}</strong>
           <span className="subtitle">
-            รวม {kpiSummary.totalSlots} รายการช่วงคะแนน
+            รวม {kpi.totalSlots} รายการช่วงคะแนน
           </span>
         </div>
         <div className="kpi-stat-card kpi-stat-success">
           <span className="kpi-stat-label">ยืนยันส่งแล้ว</span>
           <strong className="kpi-stat-value">
-            {kpiSummary.submittedSlots} ({kpiSummary.submittedPercent}%)
+            {kpi.submittedSlots} ({kpi.submittedPercent}%)
           </strong>
           <span className="subtitle">พร้อมสรุปและพิมพ์รายงาน</span>
         </div>
         <div className="kpi-stat-card kpi-stat-warn">
           <span className="kpi-stat-label">บันทึกร่าง (Draft)</span>
-          <strong className="kpi-stat-value">{kpiSummary.draftSlots}</strong>
+          <strong className="kpi-stat-value">{kpi.draftSlots}</strong>
           <span className="subtitle">กรอกคะแนนบางส่วนหรือรอยืนยันส่ง</span>
         </div>
         <div className="kpi-stat-card">
           <span className="kpi-stat-label">ยังไม่เริ่ม</span>
-          <strong className="kpi-stat-value">{kpiSummary.notStartedSlots}</strong>
+          <strong className="kpi-stat-value">{kpi.notStartedSlots}</strong>
           <span className="subtitle">ยังไม่มีคะแนนบันทึก</span>
         </div>
       </section>
@@ -362,6 +287,9 @@ export function AdminDashboardView({
                 value={selectedTermId}
                 onChange={(e) => {
                   setSelectedTermId(e.target.value);
+                  setGradeFilter('');
+                  setRoomFilter('');
+                  setTeacherFilter('');
                   setInspectedDetail(null);
                 }}
               >
@@ -394,11 +322,14 @@ export function AdminDashboardView({
           <label className="field">
             <span>ระดับชั้น</span>
             <select
-              value={gradeFilter}
-              onChange={(e) => setGradeFilter(e.target.value)}
+              value={effectiveFilter.gradeLevel}
+              onChange={(e) => {
+                setGradeFilter(e.target.value);
+                setRoomFilter('');
+              }}
             >
               <option value="">ทุกชั้น</option>
-              {distinctGrades.map((g) => (
+              {grades.map((g) => (
                 <option key={g} value={g}>
                   {g}
                 </option>
@@ -408,11 +339,11 @@ export function AdminDashboardView({
           <label className="field">
             <span>ห้อง</span>
             <select
-              value={roomFilter}
+              value={effectiveFilter.room}
               onChange={(e) => setRoomFilter(e.target.value)}
             >
               <option value="">ทุกห้อง</option>
-              {distinctRooms.map((r) => (
+              {rooms.map((r) => (
                 <option key={r} value={r}>
                   {r}
                 </option>
@@ -422,11 +353,11 @@ export function AdminDashboardView({
           <label className="field">
             <span>ครูผู้สอน</span>
             <select
-              value={teacherFilter}
+              value={effectiveFilter.teacherName}
               onChange={(e) => setTeacherFilter(e.target.value)}
             >
               <option value="">ทุกคน</option>
-              {distinctTeachers.map((t) => (
+              {teachers.map((t) => (
                 <option key={t} value={t}>
                   {t}
                 </option>
@@ -436,7 +367,7 @@ export function AdminDashboardView({
           <label className="field">
             <span>ช่วงคะแนน</span>
             <select
-              value={periodFilter}
+              value={effectiveFilter.periodKey}
               onChange={(e) =>
                 setPeriodFilter(e.target.value as GradingPeriodKey | '')
               }
@@ -452,7 +383,7 @@ export function AdminDashboardView({
           <label className="field">
             <span>สถานะการส่ง</span>
             <select
-              value={statusFilter}
+              value={effectiveFilter.status}
               onChange={(e) =>
                 setStatusFilter(e.target.value as SubmissionStatus | '')
               }
@@ -476,10 +407,10 @@ export function AdminDashboardView({
       </section>
 
       <section className="card">
-        <h3>สถานะรายวิชาที่สอน ({filteredItems.length})</h3>
+        <h3>สถานะรายวิชาที่สอน ({rows.length})</h3>
         {loading ? (
           <p>กำลังโหลด...</p>
-        ) : filteredItems.length === 0 ? (
+        ) : rows.length === 0 ? (
           <p className="subtitle">ไม่พบรายวิชาที่สอนตามตัวกรอง</p>
         ) : (
           <div className="table-scroll">
@@ -495,86 +426,73 @@ export function AdminDashboardView({
                 </tr>
               </thead>
               <tbody>
-                {filteredItems.map(({ assignment, completionByPeriod }) => {
-                  const globalControls = dashboard?.term.periodControls ?? [];
-                  return (
-                    <tr key={assignment.id}>
-                      <td>
-                        <strong>
-                          {assignment.subjectCode} {assignment.subjectName}
-                        </strong>
+                {rows.map(({ item: { assignment }, periodCells }) => (
+                  <tr key={assignment.id}>
+                    <td>
+                      <strong>
+                        {assignment.subjectCode} {assignment.subjectName}
+                      </strong>
+                      <div className="subtitle">
+                        {assignment.gradeLevel}/{assignment.room}
+                      </div>
+                    </td>
+                    <td>{assignment.teacherName}</td>
+                    {periodCells.map((cell) => (
+                      <td key={cell.periodKey}>
+                        <div>
+                          <span
+                            className={
+                              cell.status === 'submitted'
+                                ? 'badge badge-success'
+                                : 'badge badge-muted'
+                            }
+                          >
+                            {SUBMISSION_STATUS_LABELS[cell.status]}
+                          </span>
+                        </div>
                         <div className="subtitle">
-                          {assignment.gradeLevel}/{assignment.room}
+                          {cell.enteredCount}/{cell.totalActiveCount} คน
                         </div>
-                      </td>
-                      <td>{assignment.teacherName}</td>
-                      {GRADING_PERIOD_ORDER.map((pk) => {
-                        const status = assignment.submissionStatuses[pk];
-                        const comp = completionByPeriod[pk];
-                        const globalStatus =
-                          globalControls.find((c) => c.periodKey === pk)?.status ??
-                          'hidden';
-                        const isOverridden = Boolean(
-                          assignment.overrideUnlocks[pk],
-                        );
-                        return (
-                          <td key={pk}>
-                            <div>
-                              <span
-                                className={
-                                  status === 'submitted'
-                                    ? 'badge badge-success'
-                                    : 'badge badge-muted'
-                                }
-                              >
-                                {SUBMISSION_STATUS_LABELS[status]}
-                              </span>
-                            </div>
-                            <div className="subtitle">
-                              {comp.enteredCount}/{comp.totalActiveCount} คน
-                            </div>
-                            {dashboard?.term.isActive && globalStatus === 'locked' && (
-                              <button
-                                type="button"
-                                className="btn-secondary"
-                                style={{ marginTop: '0.25rem', fontSize: '0.8rem' }}
-                                onClick={() =>
-                                  void handleToggleOverride(
-                                    assignment.id,
-                                    pk,
-                                    !isOverridden,
-                                  )
-                                }
-                              >
-                                {isOverridden
-                                  ? `ล็อกคืน ${GRADING_PERIOD_LABELS[pk]}`
-                                  : `ปลดล็อก ${GRADING_PERIOD_LABELS[pk]}`}
-                              </button>
-                            )}
-                          </td>
-                        );
-                      })}
-                      <td>
-                        <div className="row-actions">
+                        {cell.canToggleOverride && (
                           <button
                             type="button"
                             className="btn-secondary"
-                            onClick={() => void handleInspect(assignment.id)}
+                            style={{ marginTop: '0.25rem', fontSize: '0.8rem' }}
+                            onClick={() =>
+                              void handleToggleOverride(
+                                assignment.id,
+                                cell.periodKey,
+                                !cell.isOverridden,
+                              )
+                            }
                           >
-                            ดูคะแนน
+                            {cell.isOverridden
+                              ? `ล็อกคืน ${GRADING_PERIOD_LABELS[cell.periodKey]}`
+                              : `ปลดล็อก ${GRADING_PERIOD_LABELS[cell.periodKey]}`}
                           </button>
-                          <button
-                            type="button"
-                            className="btn-secondary"
-                            onClick={() => void handleExportSingle(assignment.id)}
-                          >
-                            ส่งออก .xlsx
-                          </button>
-                        </div>
+                        )}
                       </td>
-                    </tr>
-                  );
-                })}
+                    ))}
+                    <td>
+                      <div className="row-actions">
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() => void handleInspect(assignment.id)}
+                        >
+                          ดูคะแนน
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() => void handleExportSingle(assignment.id)}
+                        >
+                          ส่งออก .xlsx
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

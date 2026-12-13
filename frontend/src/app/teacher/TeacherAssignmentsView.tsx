@@ -2,15 +2,24 @@ import { useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   GRADING_PERIOD_LABELS,
   GRADING_PERIOD_ORDER,
-  normalizeSubjectCode,
   type ApiClient,
   type MaxScoresByPeriod,
-  type RoomOption,
   type TeachingAssignmentDetail,
   type TeachingAssignmentSummary,
 } from '@shared/index.js';
 import { confirmDialog, runWithPopup } from '../../utils/popup.js';
-import { formatRoomKey, parseRoomKey } from '../../utils/scoreSummary.js';
+import {
+  DEFAULT_MAX_SCORES,
+  groupAndSortAssignments,
+  isPeriodLockedOnAssignment,
+  projectRoomPicker,
+  pruneValidRoomKeys,
+  resolveSelectedRoomTargets,
+  sumMaxScores,
+  toggleGradeRoomSelection,
+  toggleRoomSelection,
+  type SubjectAssignmentGroup,
+} from '../../utils/teachingAssignmentPlan.js';
 import { LoadingCard, RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
 import { useAcademicTerms } from '../useAcademicTerms.js';
 import { useCachedQuery } from '../useCachedQuery.js';
@@ -20,25 +29,6 @@ interface TeacherAssignmentsViewProps {
   token: string;
   onOpenScoreGrid?: (assignmentId: string) => void;
   onOpenReport?: (assignmentId: string) => void;
-}
-
-const DEFAULT_MAX_SCORES: MaxScoresByPeriod = {
-  pre_midterm: 25,
-  midterm: 20,
-  post_midterm: 25,
-  final: 30,
-};
-
-interface GradeRoomGroup {
-  gradeLevel: string;
-  rooms: RoomOption[];
-}
-
-interface SubjectAssignmentGroup {
-  groupKey: string;
-  subjectCode: string;
-  subjectName: string;
-  items: TeachingAssignmentSummary[];
 }
 
 export function TeacherAssignmentsView({
@@ -65,10 +55,7 @@ export function TeacherAssignmentsView({
     silent: true,
     errorFallback: 'โหลดข้อมูลรายวิชาที่สอนไม่สำเร็จ',
     onData: (roomList) => {
-      const validKeys = new Set(
-        roomList.map((r) => formatRoomKey(r.gradeLevel, r.room)),
-      );
-      setSelectedRoomKeys((prev) => prev.filter((k) => validKeys.has(k)));
+      setSelectedRoomKeys((prev) => pruneValidRoomKeys(prev, roomList));
     },
   });
   const assignmentsQuery = useCachedQuery(
@@ -109,69 +96,24 @@ export function TeacherAssignmentsView({
 
   const selectedTerm = terms.find((t) => t.id === selectedTermId) ?? null;
 
-  const roomsByGrade = useMemo<GradeRoomGroup[]>(() => {
-    const map = new Map<string, RoomOption[]>();
-    for (const room of rooms) {
-      const list = map.get(room.gradeLevel) ?? [];
-      list.push(room);
-      map.set(room.gradeLevel, list);
-    }
-    return [...map.entries()].map(([gradeLevel, gradeRooms]) => ({
-      gradeLevel,
-      rooms: gradeRooms,
-    }));
-  }, [rooms]);
-
-  const normalizedDraftCode = normalizeSubjectCode(subjectCode);
-  const duplicateRoomKeys = useMemo(() => {
-    const keys = new Set<string>();
-    if (!normalizedDraftCode) {
-      return keys;
-    }
-    for (const item of assignments) {
-      if (normalizeSubjectCode(item.subjectCode) === normalizedDraftCode) {
-        keys.add(formatRoomKey(item.gradeLevel, item.room));
-      }
-    }
-    return keys;
-  }, [assignments, normalizedDraftCode]);
-
-  const effectiveSelectedRoomKeys = useMemo(
-    () => selectedRoomKeys.filter((key) => !duplicateRoomKeys.has(key)),
-    [selectedRoomKeys, duplicateRoomKeys],
+  const roomPicker = useMemo(
+    () =>
+      projectRoomPicker({
+        rooms,
+        assignments,
+        draftSubjectCode: subjectCode,
+        selectedRoomKeys,
+      }),
+    [rooms, assignments, subjectCode, selectedRoomKeys],
   );
 
-  const groupedAssignments = useMemo<SubjectAssignmentGroup[]>(() => {
-    const map = new Map<string, SubjectAssignmentGroup>();
-    for (const item of assignments) {
-      const groupKey = `${normalizeSubjectCode(item.subjectCode)}::${item.subjectName.trim()}`;
-      const existing = map.get(groupKey);
-      if (existing) {
-        existing.items.push(item);
-      } else {
-        map.set(groupKey, {
-          groupKey,
-          subjectCode: item.subjectCode,
-          subjectName: item.subjectName,
-          items: [item],
-        });
-      }
-    }
+  const groupedAssignments = useMemo(
+    () => groupAndSortAssignments(assignments),
+    [assignments],
+  );
 
-    const groups = [...map.values()].sort(
-      (a, b) =>
-        a.subjectCode.localeCompare(b.subjectCode, 'th', { numeric: true }) ||
-        a.subjectName.localeCompare(b.subjectName, 'th'),
-    );
-    for (const group of groups) {
-      group.items.sort(
-        (a, b) =>
-          a.gradeLevel.localeCompare(b.gradeLevel, 'th') ||
-          a.room.localeCompare(b.room, 'th', { numeric: true }),
-      );
-    }
-    return groups;
-  }, [assignments]);
+  const createMaxSum = sumMaxScores(maxScores);
+  const editMaxSum = sumMaxScores(editMaxScores);
 
   const loadTermData = async (options?: { manual?: boolean }) => {
     setErrorMessage(null);
@@ -181,41 +123,6 @@ export function TeacherAssignmentsView({
   const handleManualRefresh = async () => {
     await reloadTerms();
     await loadTermData({ manual: true });
-  };
-
-  const toggleRoomKey = (roomKey: string) => {
-    if (duplicateRoomKeys.has(roomKey)) {
-      return;
-    }
-    setSelectedRoomKeys((prev) =>
-      prev.includes(roomKey)
-        ? prev.filter((k) => k !== roomKey)
-        : [...prev, roomKey],
-    );
-  };
-
-  const toggleGradeRooms = (gradeRooms: readonly RoomOption[]) => {
-    const selectableKeys = gradeRooms
-      .map((r) => formatRoomKey(r.gradeLevel, r.room))
-      .filter((key) => !duplicateRoomKeys.has(key));
-    if (selectableKeys.length === 0) {
-      return;
-    }
-    setSelectedRoomKeys((prev) => {
-      const prevSet = new Set(prev);
-      const allSelected = selectableKeys.every((k) => prevSet.has(k));
-      if (allSelected) {
-        const removeSet = new Set(selectableKeys);
-        return prev.filter((k) => !removeSet.has(k));
-      }
-      const next = [...prev];
-      for (const k of selectableKeys) {
-        if (!prevSet.has(k)) {
-          next.push(k);
-        }
-      }
-      return next;
-    });
   };
 
   const handlePrefillAddRooms = (group: SubjectAssignmentGroup) => {
@@ -231,21 +138,14 @@ export function TeacherAssignmentsView({
     formRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   };
 
-  const totalMaxScore = GRADING_PERIOD_ORDER.reduce(
-    (sum, k) => sum + (Number(maxScores[k]) || 0),
-    0,
-  );
-
   const handleCreate = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!selectedTermId || effectiveSelectedRoomKeys.length === 0) {
+    if (!selectedTermId || roomPicker.effectiveSelectedRoomKeys.length === 0) {
       return;
     }
-    const targetRooms = effectiveSelectedRoomKeys
-      .map((key) => parseRoomKey(key))
-      .filter((parsed): parsed is { gradeLevel: string; room: string } =>
-        Boolean(parsed),
-      );
+    const targetRooms = resolveSelectedRoomTargets(
+      roomPicker.effectiveSelectedRoomKeys,
+    );
     if (targetRooms.length === 0) {
       return;
     }
@@ -463,7 +363,7 @@ export function TeacherAssignmentsView({
             </div>
 
             <p className="subtitle" style={{ margin: 0 }}>
-              ผลรวมคะแนนเต็ม 4 ช่วง: <strong>{totalMaxScore}</strong> / 100
+              ผลรวมคะแนนเต็ม 4 ช่วง: <strong>{createMaxSum.total}</strong> / 100
             </p>
 
             <div className="room-picker-box">
@@ -472,10 +372,10 @@ export function TeacherAssignmentsView({
                   <strong>เลือกห้องเรียนที่สอน</strong>{' '}
                   <span className="subtitle">
                     (เลือกได้หลายห้องพร้อมกัน — เลือกแล้ว{' '}
-                    {effectiveSelectedRoomKeys.length} ห้อง)
+                    {roomPicker.effectiveSelectedRoomKeys.length} ห้อง)
                   </span>
                 </div>
-                {effectiveSelectedRoomKeys.length > 0 && (
+                {roomPicker.effectiveSelectedRoomKeys.length > 0 && (
                   <button
                     type="button"
                     className="btn-secondary btn-compact"
@@ -486,95 +386,93 @@ export function TeacherAssignmentsView({
                 )}
               </div>
 
-              {roomsByGrade.length === 0 ? (
+              {roomPicker.groups.length === 0 ? (
                 <p className="subtitle" style={{ margin: 0 }}>
                   ยังไม่มีห้องเรียนในทะเบียนนักเรียนกลางของภาคเรียนนี้
                 </p>
               ) : (
                 <div className="stack" style={{ gap: '0.65rem' }}>
-                  {roomsByGrade.map(({ gradeLevel, rooms: gradeRooms }) => {
-                    const selectableKeys = gradeRooms
-                      .map((r) => formatRoomKey(r.gradeLevel, r.room))
-                      .filter((k) => !duplicateRoomKeys.has(k));
-                    const allSelected =
-                      selectableKeys.length > 0 &&
-                      selectableKeys.every((k) =>
-                        effectiveSelectedRoomKeys.includes(k),
-                      );
-                    return (
-                      <div key={gradeLevel} className="room-grade-row">
-                        <div className="room-grade-header">
-                          <span className="room-grade-label">
-                            ระดับชั้น {gradeLevel}
-                          </span>
-                          <button
-                            type="button"
-                            className="btn-secondary btn-compact"
-                            disabled={selectableKeys.length === 0}
-                            onClick={() => toggleGradeRooms(gradeRooms)}
-                          >
-                            {allSelected
-                              ? `ยกเลิกทั้งชั้น ${gradeLevel}`
-                              : `เลือกทั้งชั้น ${gradeLevel}`}
-                          </button>
-                        </div>
-                        <div className="room-chip-grid">
-                          {gradeRooms.map((r) => {
-                            const key = formatRoomKey(r.gradeLevel, r.room);
-                            const isDuplicate = duplicateRoomKeys.has(key);
-                            const isChecked =
-                              !isDuplicate &&
-                              effectiveSelectedRoomKeys.includes(key);
-                            return (
-                              <label
-                                key={key}
-                                className={
-                                  isDuplicate
-                                    ? 'room-chip room-chip-disabled'
-                                    : isChecked
-                                      ? 'room-chip room-chip-selected'
-                                      : 'room-chip'
-                                }
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={isChecked}
-                                  disabled={isDuplicate}
-                                  onChange={() => toggleRoomKey(key)}
-                                />
-                                <span>
-                                  {r.gradeLevel}/{r.room} ({r.activeStudentCount}{' '}
-                                  คน)
-                                </span>
-                                {isDuplicate && (
-                                  <span className="badge badge-muted">
-                                    มีรายวิชานี้แล้ว
-                                  </span>
-                                )}
-                              </label>
-                            );
-                          })}
-                        </div>
+                  {roomPicker.groups.map((gradeGroup) => (
+                    <div key={gradeGroup.gradeLevel} className="room-grade-row">
+                      <div className="room-grade-header">
+                        <span className="room-grade-label">
+                          ระดับชั้น {gradeGroup.gradeLevel}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn-secondary btn-compact"
+                          disabled={gradeGroup.selectableKeys.length === 0}
+                          onClick={() =>
+                            setSelectedRoomKeys((prev) =>
+                              toggleGradeRoomSelection(
+                                prev,
+                                gradeGroup.selectableKeys,
+                              ),
+                            )
+                          }
+                        >
+                          {gradeGroup.allSelected
+                            ? `ยกเลิกทั้งชั้น ${gradeGroup.gradeLevel}`
+                            : `เลือกทั้งชั้น ${gradeGroup.gradeLevel}`}
+                        </button>
                       </div>
-                    );
-                  })}
+                      <div className="room-chip-grid">
+                        {gradeGroup.chips.map((chip) => (
+                          <label
+                            key={chip.key}
+                            className={
+                              chip.isDuplicate
+                                ? 'room-chip room-chip-disabled'
+                                : chip.isChecked
+                                  ? 'room-chip room-chip-selected'
+                                  : 'room-chip'
+                            }
+                          >
+                            <input
+                              type="checkbox"
+                              checked={chip.isChecked}
+                              disabled={chip.isDuplicate}
+                              onChange={() =>
+                                setSelectedRoomKeys((prev) =>
+                                  toggleRoomSelection(
+                                    prev,
+                                    chip.key,
+                                    roomPicker.duplicateRoomKeys,
+                                  ),
+                                )
+                              }
+                            />
+                            <span>
+                              {chip.room.gradeLevel}/{chip.room.room} (
+                              {chip.room.activeStudentCount} คน)
+                            </span>
+                            {chip.isDuplicate && (
+                              <span className="badge badge-muted">
+                                มีรายวิชานี้แล้ว
+                              </span>
+                            )}
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
 
             <div className="row-between">
               <span className="subtitle">
-                {effectiveSelectedRoomKeys.length === 0
+                {roomPicker.effectiveSelectedRoomKeys.length === 0
                   ? 'กรุณาเลือกอย่างน้อย 1 ห้องเรียนเพื่อบันทึก'
-                  : `พร้อมสร้างรายวิชาที่สอน ${effectiveSelectedRoomKeys.length} ห้อง`}
+                  : `พร้อมสร้างรายวิชาที่สอน ${roomPicker.effectiveSelectedRoomKeys.length} ห้อง`}
               </span>
               <button
                 type="submit"
                 className="btn-primary"
-                disabled={effectiveSelectedRoomKeys.length === 0}
+                disabled={roomPicker.effectiveSelectedRoomKeys.length === 0}
               >
-                {effectiveSelectedRoomKeys.length > 0
-                  ? `บันทึกรายวิชาที่สอน (${effectiveSelectedRoomKeys.length} ห้อง)`
+                {roomPicker.effectiveSelectedRoomKeys.length > 0
+                  ? `บันทึกรายวิชาที่สอน (${roomPicker.effectiveSelectedRoomKeys.length} ห้อง)`
                   : 'บันทึกรายวิชาที่สอน'}
               </button>
             </div>
@@ -637,10 +535,10 @@ export function TeacherAssignmentsView({
                           </div>
                           <div className="grid-form">
                             {GRADING_PERIOD_ORDER.map((periodKey) => {
-                              const isLocked =
-                                item.visiblePeriods.find(
-                                  (p) => p.periodKey === periodKey,
-                                )?.status === 'locked';
+                              const isLocked = isPeriodLockedOnAssignment(
+                                item,
+                                periodKey,
+                              );
                               return (
                                 <label key={periodKey} className="field">
                                   <span>
@@ -664,6 +562,11 @@ export function TeacherAssignmentsView({
                               );
                             })}
                           </div>
+                          <p className="subtitle" style={{ margin: 0 }}>
+                            ผลรวมคะแนนเต็ม 4 ช่วง:{' '}
+                            <strong>{editMaxSum.total}</strong> / 100
+                            {!editMaxSum.isValid && ' (ต้องรวมเท่ากับ 100)'}
+                          </p>
                           <div className="row-actions">
                             <button
                               type="button"

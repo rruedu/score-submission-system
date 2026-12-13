@@ -4,6 +4,7 @@ import type {
   StudentPasswordStatus,
   StudentRecord,
 } from '@shared/index.js';
+import { filterStudentDirectory } from '../../utils/directoryFilter.js';
 import {
   validateStudentImportRows,
   type ParsedStudentPreviewRow,
@@ -14,6 +15,7 @@ import {
   showSuccessToast,
 } from '../../utils/popup.js';
 import { LoadingCard, RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
+import { StudentDirectoryFilterBar } from '../StudentDirectoryFilterBar.js';
 import {
   confirmAndResetStudentPassword,
   StudentPasswordStatusBadge,
@@ -129,16 +131,14 @@ export function StudentRosterView({
     }
   };
 
-  const distinctGrades = useMemo(
-    () => [...new Set(allStudents.map((s) => s.gradeLevel))].sort(),
-    [allStudents],
-  );
-  const distinctRooms = useMemo(
+  const directory = useMemo(
     () =>
-      [...new Set(allStudents.map((s) => s.room))].sort((a, b) =>
-        a.localeCompare(b, 'th', { numeric: true }),
-      ),
-    [allStudents],
+      filterStudentDirectory(allStudents, {
+        gradeLevel: gradeFilter,
+        room: roomFilter,
+        search: studentSearch,
+      }),
+    [allStudents, gradeFilter, roomFilter, studentSearch],
   );
 
   const otherTerms = useMemo(
@@ -151,17 +151,7 @@ export function StudentRosterView({
     ? copySourceTermId
     : (otherTerms[0]?.id ?? '');
 
-  const filteredStudents = useMemo(() => {
-    const query = studentSearch.trim().toLowerCase();
-    return allStudents.filter(
-      (s) =>
-        (!gradeFilter || s.gradeLevel === gradeFilter) &&
-        (!roomFilter || s.room === roomFilter) &&
-        (!query ||
-          s.studentCode.toLowerCase().includes(query) ||
-          s.fullName.toLowerCase().includes(query)),
-    );
-  }, [allStudents, gradeFilter, roomFilter, studentSearch]);
+  const filteredStudents = directory.items;
 
   const handleCopyFromTerm = async () => {
     if (!selectedTermId || !effectiveCopySourceTermId) {
@@ -516,50 +506,18 @@ export function StudentRosterView({
         <div className="row-between">
           <h3>
             ทะเบียนนักเรียน ({filteredStudents.length}
-            {studentSearch.trim() || gradeFilter || roomFilter
-              ? ` / ${allStudents.length}`
-              : ''}
-            )
+            {directory.hasActiveFilter ? ` / ${allStudents.length}` : ''})
           </h3>
-          <div className="row-actions">
-            <label className="field" style={{ minWidth: '200px' }}>
-              <span>ค้นหานักเรียน</span>
-              <input
-                type="search"
-                placeholder="พิมพ์รหัส หรือ ชื่อ-นามสกุล..."
-                value={studentSearch}
-                onChange={(e) => setStudentSearch(e.target.value)}
-              />
-            </label>
-            <label className="field">
-              <span>กรองระดับชั้น</span>
-              <select
-                value={gradeFilter}
-                onChange={(e) => setGradeFilter(e.target.value)}
-              >
-                <option value="">ทุกชั้น</option>
-                {distinctGrades.map((g) => (
-                  <option key={g} value={g}>
-                    {g}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              <span>กรองห้อง</span>
-              <select
-                value={roomFilter}
-                onChange={(e) => setRoomFilter(e.target.value)}
-              >
-                <option value="">ทุกห้อง</option>
-                {distinctRooms.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+          <StudentDirectoryFilterBar
+            search={studentSearch}
+            onSearchChange={setStudentSearch}
+            gradeValue={directory.effectiveGrade}
+            grades={directory.grades}
+            onGradeChange={setGradeFilter}
+            roomValue={directory.effectiveRoom}
+            rooms={directory.rooms}
+            onRoomChange={setRoomFilter}
+          />
         </div>
 
         {loading ? (

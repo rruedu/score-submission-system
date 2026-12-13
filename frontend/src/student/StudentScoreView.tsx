@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import {
-  ApiError,
   GRADING_PERIOD_LABELS,
   type ApiClient,
   type AuthenticatedStudent,
@@ -8,6 +7,7 @@ import {
   type StudentPeriodScoreCell,
   type StudentScoreViewData,
 } from '@shared/index.js';
+import { isSessionInvalidError } from '../api/sessionGuard.js';
 import { getErrorMessage } from '../app/errors.js';
 import { PrinterIcon } from '../app/Icons.js';
 import { SchoolBrandBlock } from '../app/SchoolBrandHeader.js';
@@ -18,7 +18,6 @@ interface StudentScoreViewProps {
   token: string;
   initialStudent: AuthenticatedStudent;
   schoolProfile: SchoolProfile;
-  onSessionExpired?: () => void;
 }
 
 function renderPeriodCellContent(cell: StudentPeriodScoreCell | undefined) {
@@ -58,7 +57,6 @@ export function StudentScoreView({
   token,
   initialStudent,
   schoolProfile,
-  onSessionExpired,
 }: StudentScoreViewProps) {
   const [selectedTermId, setSelectedTermId] = useState(initialStudent.termId);
   const [scoreView, setScoreView] = useState<StudentScoreViewData | null>(null);
@@ -78,14 +76,7 @@ export function StudentScoreView({
         }
       })
       .catch((error: unknown) => {
-        if (cancelled) {
-          return;
-        }
-        if (
-          error instanceof ApiError &&
-          (error.code === 'UNAUTHORIZED' || error.code === 'ACCOUNT_DISABLED')
-        ) {
-          onSessionExpired?.();
+        if (cancelled || isSessionInvalidError(error)) {
           return;
         }
         setErrorMessage(
@@ -101,7 +92,7 @@ export function StudentScoreView({
     return () => {
       cancelled = true;
     };
-  }, [api, token, selectedTermId, onSessionExpired]);
+  }, [api, token, selectedTermId]);
 
   const activeScoreView =
     scoreView && scoreView.selectedTerm.termId === selectedTermId

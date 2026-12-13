@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { ApiClient, StudentAccountOverview } from '@shared/index.js';
+import { filterStudentDirectory } from '../../utils/directoryFilter.js';
 import { LoadingCard, RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
+import { StudentDirectoryFilterBar } from '../StudentDirectoryFilterBar.js';
 import {
   confirmAndResetStudentPassword,
   StudentPasswordStatusBadge,
@@ -33,35 +35,16 @@ export function StudentPasswordResetView({
   const allItems = accountList?.items ?? [];
   const errorMessage = actionError ?? accountsQuery.error;
 
-  const distinctGrades = useMemo(
-    () => [...new Set(allItems.map((item) => item.gradeLevel))].sort(),
-    [allItems],
+  const directory = useMemo(
+    () =>
+      filterStudentDirectory(allItems, {
+        gradeLevel: gradeFilter,
+        room: roomFilter,
+        search: searchQuery,
+      }),
+    [allItems, gradeFilter, roomFilter, searchQuery],
   );
-
-  const distinctRooms = useMemo(() => {
-    const scoped = gradeFilter
-      ? allItems.filter((item) => item.gradeLevel === gradeFilter)
-      : allItems;
-    return [...new Set(scoped.map((item) => item.room))].sort((a, b) =>
-      a.localeCompare(b, 'th', { numeric: true }),
-    );
-  }, [allItems, gradeFilter]);
-
-  const effectiveRoomFilter = distinctRooms.includes(roomFilter)
-    ? roomFilter
-    : '';
-
-  const filteredItems = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    return allItems.filter(
-      (item) =>
-        (!gradeFilter || item.gradeLevel === gradeFilter) &&
-        (!effectiveRoomFilter || item.room === effectiveRoomFilter) &&
-        (!query ||
-          item.studentCode.toLowerCase().includes(query) ||
-          item.fullName.toLowerCase().includes(query)),
-    );
-  }, [allItems, gradeFilter, effectiveRoomFilter, searchQuery]);
+  const filteredItems = directory.items;
 
   const handleReset = async (item: StudentAccountOverview) => {
     setActionError(null);
@@ -121,53 +104,18 @@ export function StudentPasswordResetView({
         <div className="row-between" style={{ gap: '0.75rem', flexWrap: 'wrap' }}>
           <h3>
             บัญชีนักเรียน ({filteredItems.length}
-            {searchQuery.trim() || gradeFilter || effectiveRoomFilter
-              ? ` / ${allItems.length}`
-              : ''}
-            )
+            {directory.hasActiveFilter ? ` / ${allItems.length}` : ''})
           </h3>
-          <div className="row-actions" style={{ flexWrap: 'wrap' }}>
-            <label className="field" style={{ minWidth: '200px' }}>
-              <span>ค้นหานักเรียน</span>
-              <input
-                type="search"
-                placeholder="พิมพ์รหัส หรือ ชื่อ-นามสกุล..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-            </label>
-            <label className="field">
-              <span>กรองระดับชั้น</span>
-              <select
-                value={gradeFilter}
-                onChange={(e) => {
-                  setGradeFilter(e.target.value);
-                  setRoomFilter('');
-                }}
-              >
-                <option value="">ทุกชั้น</option>
-                {distinctGrades.map((grade) => (
-                  <option key={grade} value={grade}>
-                    {grade}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              <span>กรองห้อง</span>
-              <select
-                value={effectiveRoomFilter}
-                onChange={(e) => setRoomFilter(e.target.value)}
-              >
-                <option value="">ทุกห้อง</option>
-                {distinctRooms.map((room) => (
-                  <option key={room} value={room}>
-                    {room}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+          <StudentDirectoryFilterBar
+            search={searchQuery}
+            onSearchChange={setSearchQuery}
+            gradeValue={directory.effectiveGrade}
+            grades={directory.grades}
+            onGradeChange={setGradeFilter}
+            roomValue={directory.effectiveRoom}
+            rooms={directory.rooms}
+            onRoomChange={setRoomFilter}
+          />
         </div>
 
         {!accountList?.termId ? (

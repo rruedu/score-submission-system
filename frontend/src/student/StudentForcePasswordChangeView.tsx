@@ -4,8 +4,8 @@ import {
   type AuthenticatedStudent,
   type SchoolProfile,
 } from '@shared/index.js';
+import { AuthCardLayout } from '../app/AuthCardFrame.js';
 import { getErrorMessage } from '../app/errors.js';
-import { BrandLogoBadge } from '../app/SchoolBrandHeader.js';
 import { showErrorModal } from '../utils/popup.js';
 
 interface StudentForcePasswordChangeViewProps {
@@ -53,79 +53,68 @@ export function StudentForcePasswordChangeView({
   };
 
   return (
-    <main className="auth-layout">
-      <section
-        className="card auth-card"
-        aria-labelledby="force-password-heading"
-      >
-        <div className="school-auth-header">
-          <div className="brand-logo-box brand-logo-box-lg bg-gradient-flow">
-            <BrandLogoBadge logoDataUrl={schoolProfile.logoDataUrl} size="lg" />
-          </div>
-          {schoolProfile.schoolName && (
-            <div className="school-name-title">{schoolProfile.schoolName}</div>
-          )}
-        </div>
-
-        <h1 id="force-password-heading" className="auth-heading">
-          ตั้งรหัสผ่านใหม่
-        </h1>
-        <p className="subtitle auth-subtitle">
+    <AuthCardLayout
+      schoolProfile={schoolProfile}
+      headingId="force-password-heading"
+      heading="ตั้งรหัสผ่านใหม่"
+      showBrandRow={false}
+      subtitle={
+        <>
           {student.fullName} (รหัส {student.studentCode}) —
           กรุณาตั้งรหัสผ่านส่วนตัวก่อนเข้าดูผลคะแนน (อย่างน้อย{' '}
           {STUDENT_AUTH_LIMITS.MIN_PASSWORD_LENGTH} ตัวอักษร
           และต้องไม่ซ้ำกับรหัสนักเรียน)
-        </p>
+        </>
+      }
+    >
+      {errorMessage && (
+        <div className="alert alert-error" role="alert">
+          {errorMessage}
+        </div>
+      )}
 
-        {errorMessage && (
-          <div className="alert alert-error" role="alert">
-            {errorMessage}
-          </div>
-        )}
+      <form onSubmit={handleSubmit} className="stack">
+        <label className="field">
+          <span>รหัสผ่านใหม่</span>
+          <input
+            type="password"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            autoComplete="new-password"
+            placeholder="อย่างน้อย 6 ตัวอักษร"
+            required
+          />
+        </label>
 
-        <form onSubmit={handleSubmit} className="stack">
-          <label className="field">
-            <span>รหัสผ่านใหม่</span>
-            <input
-              type="password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              autoComplete="new-password"
-              placeholder="อย่างน้อย 6 ตัวอักษร"
-              required
-            />
-          </label>
+        <label className="field">
+          <span>ยืนยันรหัสผ่านใหม่</span>
+          <input
+            type="password"
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            autoComplete="new-password"
+            placeholder="กรอกรหัสผ่านใหม่อีกครั้ง"
+            required
+          />
+        </label>
 
-          <label className="field">
-            <span>ยืนยันรหัสผ่านใหม่</span>
-            <input
-              type="password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              autoComplete="new-password"
-              placeholder="กรอกรหัสผ่านใหม่อีกครั้ง"
-              required
-            />
-          </label>
+        <button
+          type="submit"
+          className="btn-primary btn-block"
+          disabled={submitting}
+        >
+          {submitting ? 'กำลังบันทึก...' : 'บันทึกรหัสผ่านใหม่'}
+        </button>
 
-          <button
-            type="submit"
-            className="btn-primary btn-block"
-            disabled={submitting}
-          >
-            {submitting ? 'กำลังบันทึก...' : 'บันทึกรหัสผ่านใหม่'}
-          </button>
-
-          <button
-            type="button"
-            className="btn-secondary btn-block"
-            onClick={onCancel}
-            disabled={submitting}
-          >
-            กลับหน้าเข้าสู่ระบบ
-          </button>
-        </form>
-      </section>
-    </main>
+        <button
+          type="button"
+          className="btn-secondary btn-block"
+          onClick={onCancel}
+          disabled={submitting}
+        >
+          กลับหน้าเข้าสู่ระบบ
+        </button>
+      </form>
+    </AuthCardLayout>
   );
 }

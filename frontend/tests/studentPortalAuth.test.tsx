@@ -308,4 +308,42 @@ describe('Student Portal authentication, first-login change, and portal separati
       screen.getByText(/เซสชันนักเรียนถูกยกเลิก|กรุณาเข้าสู่ระบบใหม่/),
     ).toBeInTheDocument();
   });
+
+  it('preserves expiry notice via single session guard when studentGetScoreView returns UNAUTHORIZED', async () => {
+    const { api } = await seedSchoolWithActiveAndWithdrawnStudents();
+    const init = await api.studentLogin({
+      studentCode: '69001',
+      password: '69001',
+    });
+    const active = await api.studentChangePassword({
+      token: init.token,
+      newPassword: 'StudentPass1',
+    });
+    window.localStorage.setItem(
+      'score_system_student_session_token',
+      active.token,
+    );
+
+    const expiredViewApi = {
+      ...api,
+      studentGetScoreView: async () => {
+        throw new ApiError(
+          'UNAUTHORIZED',
+          'เซสชันนักเรียนหมดอายุ กรุณาเข้าสู่ระบบใหม่',
+        );
+      },
+    };
+
+    render(<StudentPortalApp api={expiredViewApi} />);
+
+    expect(
+      await screen.findByRole('heading', { name: 'พอร์ทัลนักเรียน' }),
+    ).toBeInTheDocument();
+    expect(
+      window.localStorage.getItem('score_system_student_session_token'),
+    ).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'เซสชันนักเรียนหมดอายุ กรุณาเข้าสู่ระบบใหม่',
+    );
+  });
 });
