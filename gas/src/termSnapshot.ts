@@ -74,6 +74,10 @@ export function parsePeriodStatus(
   return 'hidden';
 }
 
+export function parseStudentReleased(raw: string | undefined): boolean {
+  return raw?.trim().toLowerCase() === 'true';
+}
+
 export function parseMaxScores(row: SheetRow): MaxScoresByPeriod {
   return {
     pre_midterm: Number(row.max_pre_midterm ?? 0),
@@ -171,6 +175,7 @@ export function buildTermDtoFromControlMap(
   for (const periodKey of GRADING_PERIOD_ORDER) {
     const rawControl = controlByKey?.get(periodKey);
     const rawStatus = parsePeriodStatus(rawControl?.status);
+    const studentReleased = parseStudentReleased(rawControl?.student_released);
     if (viewerRole === 'teacher') {
       if (rawStatus === 'hidden') {
         continue;
@@ -178,12 +183,14 @@ export function buildTermDtoFromControlMap(
       periodControls.push({
         periodKey,
         status: isActive ? rawStatus : 'locked',
+        studentReleased,
         updatedAt: rawControl?.updated_at ?? '',
       });
     } else {
       periodControls.push({
         periodKey,
         status: rawStatus,
+        studentReleased,
         updatedAt: rawControl?.updated_at ?? '',
       });
     }

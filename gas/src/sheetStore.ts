@@ -38,6 +38,7 @@ export const SHEET_HEADERS: Record<SheetName, readonly string[]> = {
     'period_key',
     'status',
     'updated_at',
+    'student_released',
   ],
   Students: [
     'student_id',
@@ -134,6 +135,13 @@ export interface SheetStore {
   deleteRows(name: SheetName, predicate: (row: SheetRow) => boolean): number;
 }
 
+export function findMissingHeaders(
+  existingHeaders: readonly string[],
+  requiredHeaders: readonly string[],
+): string[] {
+  return requiredHeaders.filter((header) => !existingHeaders.includes(header));
+}
+
 export function normalizeSheetRow(
   headers: readonly string[],
   row: SheetRow,
@@ -222,8 +230,21 @@ export function createInMemorySheetStore(): SheetStore {
       return fn();
     },
     ensureSheet(name, headers) {
-      if (!sheets.has(name)) {
+      const existing = sheets.get(name);
+      if (!existing) {
         sheets.set(name, { headers: [...headers], rows: [] });
+        return;
+      }
+      const missing = findMissingHeaders(existing.headers, headers);
+      if (missing.length > 0) {
+        existing.headers.push(...missing);
+        for (const row of existing.rows) {
+          for (const col of missing) {
+            if (!(col in row)) {
+              row[col] = '';
+            }
+          }
+        }
       }
     },
     listSheets() {

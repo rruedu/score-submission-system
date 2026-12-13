@@ -82,6 +82,13 @@ export interface SetGradingPeriodStatusInput {
   status: GradingPeriodStatus;
 }
 
+export interface SetGradingPeriodReleaseInput {
+  token: string;
+  termId: string;
+  periodKey: GradingPeriodKey;
+  released: boolean;
+}
+
 export interface ListStudentsInput {
   token: string;
   termId: string;
@@ -241,6 +248,9 @@ export interface ApiClient {
   createTerm(input: CreateTermInput): Promise<AcademicTerm>;
   setActiveTerm(input: SetActiveTermInput): Promise<AcademicTerm>;
   setGradingPeriodStatus(input: SetGradingPeriodStatusInput): Promise<AcademicTerm>;
+  setGradingPeriodRelease(
+    input: SetGradingPeriodReleaseInput,
+  ): Promise<AcademicTerm>;
 
   listStudents(input: ListStudentsInput): Promise<StudentRecord[]>;
   listAvailableRooms(token: string, termId: string): Promise<RoomOption[]>;

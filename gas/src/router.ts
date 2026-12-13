@@ -46,6 +46,7 @@ const ACTION_HANDLERS: ActionHandlerMap = {
   createTerm: (b, p) => b.createTerm(p),
   setActiveTerm: (b, p) => b.setActiveTerm(p),
   setGradingPeriodStatus: (b, p) => b.setGradingPeriodStatus(p),
+  setGradingPeriodRelease: (b, p) => b.setGradingPeriodRelease(p),
 
   listStudents: (b, p) => b.listStudents(p),
   listAvailableRooms: (b, p) => b.listAvailableRooms(p.token, p.termId),

@@ -7,6 +7,7 @@ import {
   type GradingPeriodKey,
   type GradingPeriodStatus,
   type SetActiveTermInput,
+  type SetGradingPeriodReleaseInput,
   type SetGradingPeriodStatusInput,
 } from '@shared/index.js';
 import {
@@ -15,7 +16,10 @@ import {
   requireAuthenticatedRow,
   type ServiceContext,
 } from './context.js';
-import type { SheetRow } from './sheetStore.js';
+import {
+  SHEET_HEADERS,
+  type SheetRow,
+} from './sheetStore.js';
 import {
   buildTermDto,
   buildTermDtoFromControlMap,
@@ -30,6 +34,45 @@ const VALID_PERIOD_STATUSES = new Set<GradingPeriodStatus>([
   'open',
   'locked',
 ]);
+
+function upsertPeriodControl(
+  ctx: ServiceContext,
+  termId: string,
+  periodKey: GradingPeriodKey,
+  nowIso: string,
+  patch: { status?: GradingPeriodStatus; studentReleased?: boolean },
+): void {
+  const incomingStatus = patch.status;
+  const incomingReleased =
+    patch.studentReleased !== undefined
+      ? patch.studentReleased
+        ? 'true'
+        : 'false'
+      : undefined;
+
+  ctx.store.upsertRows(
+    'PeriodControls',
+    ['term_id', 'period_key'],
+    [
+      {
+        term_id: termId,
+        period_key: periodKey,
+        status: incomingStatus ?? 'hidden',
+        updated_at: nowIso,
+        student_released: incomingReleased ?? 'false',
+      },
+    ],
+    {
+      merge: (existing, incoming) => ({
+        ...existing,
+        status: incomingStatus ?? existing.status ?? 'hidden',
+        updated_at: incoming.updated_at ?? existing.updated_at ?? '',
+        student_released:
+          incomingReleased ?? existing.student_released ?? 'false',
+      }),
+    },
+  );
+}
 
 export function createTermPeriodService(ctx: ServiceContext) {
   return {
@@ -93,12 +136,14 @@ export function createTermPeriodService(ctx: ServiceContext) {
         };
         ctx.store.appendRows('Terms', [termRow]);
 
+        ctx.store.ensureSheet('PeriodControls', SHEET_HEADERS.PeriodControls);
         const controlRows: SheetRow[] = GRADING_PERIOD_ORDER.map(
           (periodKey) => ({
             term_id: termId,
             period_key: periodKey,
             status: 'hidden',
             updated_at: nowIso,
+            student_released: 'false',
           }),
         );
         ctx.store.appendRows('PeriodControls', controlRows);
@@ -156,14 +201,9 @@ export function createTermPeriodService(ctx: ServiceContext) {
         }
 
         const nowIso = ctx.clock.now().toISOString();
-        ctx.store.upsertRows('PeriodControls', ['term_id', 'period_key'], [
-          {
-            term_id: input.termId,
-            period_key: input.periodKey as GradingPeriodKey,
-            status: input.status,
-            updated_at: nowIso,
-          },
-        ]);
+        upsertPeriodControl(ctx, input.termId, input.periodKey, nowIso, {
+          status: input.status,
+        });
 
         appendAuditLog(
           ctx,
@@ -189,6 +229,36 @@ export function createTermPeriodService(ctx: ServiceContext) {
               updated_at: nowIso,
             };
           },
+        );
+
+        return loadTermSnapshot(ctx.store, input.termId).toTermDto('admin');
+      });
+    },
+
+    setGradingPeriodRelease(input: SetGradingPeriodReleaseInput): AcademicTerm {
+      return ctx.store.withLock(() => {
+        const adminRow = requireAdminRow(ctx, input.token);
+        const termRow = getTermRowOrThrow(ctx.store, input.termId);
+        if (!GRADING_PERIOD_ORDER.includes(input.periodKey)) {
+          throw new ApiError('VALIDATION_ERROR', 'ช่วงคะแนนไม่ถูกต้อง');
+        }
+
+        const nowIso = ctx.clock.now().toISOString();
+        upsertPeriodControl(ctx, input.termId, input.periodKey, nowIso, {
+          studentReleased: input.released,
+        });
+
+        appendAuditLog(
+          ctx,
+          adminRow.user_id ?? '',
+          'SET_SCORE_RELEASE',
+          input.termId,
+          {
+            displayLabel: termRow.display_label ?? '',
+            periodKey: input.periodKey,
+            released: input.released,
+          },
+          nowIso,
         );
 
         return loadTermSnapshot(ctx.store, input.termId).toTermDto('admin');

@@ -12,9 +12,10 @@ import { createInMemorySheetStore } from '../src/sheetStore.js';
 import { createNodeCryptoProvider, createTestClock } from './testPorts.js';
 
 describe('Shared Action Contract & GAS Router', () => {
-  it('lists all 38 canonical actions in ACTION_NAMES', () => {
-    expect(ACTION_NAMES).toHaveLength(38);
-    expect(new Set(ACTION_NAMES).size).toBe(38);
+  it('lists all 39 canonical actions in ACTION_NAMES', () => {
+    expect(ACTION_NAMES).toHaveLength(39);
+    expect(new Set(ACTION_NAMES).size).toBe(39);
+    expect(ACTION_NAMES).toContain('setGradingPeriodRelease');
   });
 
   it('rejects unknown enum values instead of silently coercing them', () => {
@@ -57,6 +58,24 @@ describe('Shared Action Contract & GAS Router', () => {
         status: 'archived',
       }),
     ).toThrow(/status/);
+
+    expect(() =>
+      decodeActionPayload('setGradingPeriodRelease', {
+        token: 'tok',
+        termId: 'term-1',
+        periodKey: 'quiz',
+        released: true,
+      }),
+    ).toThrow(/periodKey/);
+
+    expect(() =>
+      decodeActionPayload('setGradingPeriodRelease', {
+        token: 'tok',
+        termId: 'term-1',
+        periodKey: 'midterm',
+        released: 'true',
+      }),
+    ).toThrow(/released/);
   });
 
   it('validates nested maxScores, score updates, and bulk import rows strictly', () => {
@@ -141,6 +160,19 @@ describe('Shared Action Contract & GAS Router', () => {
       directorName: 'นายสมชาย',
       directorTitle: undefined,
     });
+
+    const releasePayload = decodeActionPayload('setGradingPeriodRelease', {
+      token: 'tok',
+      termId: 'term-1',
+      periodKey: 'midterm',
+      released: true,
+    });
+    expect(releasePayload).toEqual({
+      token: 'tok',
+      termId: 'term-1',
+      periodKey: 'midterm',
+      released: true,
+    });
   });
 
   it('routes actions through handleAction and returns VALIDATION_ERROR or NOT_FOUND on invalid envelopes', () => {
@@ -174,6 +206,56 @@ describe('Shared Action Contract & GAS Router', () => {
 
     const profileRes = handleAction(backend, { action: 'getSchoolProfile', payload: {} });
     expect(profileRes.ok).toBe(true);
+
+    const adminToken = backend.login({
+      username: 'admin',
+      password: 'Password123!',
+    }).token;
+    const term = backend.createTerm({
+      token: adminToken,
+      academicYear: '2569',
+      termNumber: '1',
+      displayLabel: '1/2569',
+      activate: true,
+    });
+    backend.createTeacher({
+      token: adminToken,
+      username: 'teacher1',
+      fullName: 'ครูสมศรี',
+      initialPassword: 'TeacherPassword1!',
+    });
+    const teacherToken = backend.login({
+      username: 'teacher1',
+      password: 'TeacherPassword1!',
+    }).token;
+
+    const teacherReleaseRes = handleAction(backend, {
+      action: 'setGradingPeriodRelease',
+      payload: {
+        token: teacherToken,
+        termId: term.id,
+        periodKey: 'pre_midterm',
+        released: true,
+      },
+    });
+    expect(teacherReleaseRes.ok).toBe(false);
+    if (!teacherReleaseRes.ok) {
+      expect(teacherReleaseRes.error.code).toBe('FORBIDDEN');
+    }
+
+    const unauthReleaseRes = handleAction(backend, {
+      action: 'setGradingPeriodRelease',
+      payload: {
+        token: 'invalid-or-student-token',
+        termId: term.id,
+        periodKey: 'pre_midterm',
+        released: true,
+      },
+    });
+    expect(unauthReleaseRes.ok).toBe(false);
+    if (!unauthReleaseRes.ok) {
+      expect(unauthReleaseRes.error.code).toBe('UNAUTHORIZED');
+    }
   });
 
   it('builds a plain-object ApiClient from a 1-method ActionTransport that supports spyOn and object spread', async () => {

@@ -19,6 +19,7 @@ import type {
   SaveScoreBatchInput,
   ScoreCellUpdate,
   SetActiveTermInput,
+  SetGradingPeriodReleaseInput,
   SetGradingPeriodStatusInput,
   SetPeriodOverrideUnlockInput,
   SubmitGradingPeriodInput,
@@ -93,6 +94,10 @@ export interface ActionContractMap {
   createTerm: { payload: CreateTermInput; result: AcademicTerm };
   setActiveTerm: { payload: SetActiveTermInput; result: AcademicTerm };
   setGradingPeriodStatus: { payload: SetGradingPeriodStatusInput; result: AcademicTerm };
+  setGradingPeriodRelease: {
+    payload: SetGradingPeriodReleaseInput;
+    result: AcademicTerm;
+  };
 
   listStudents: { payload: ListStudentsInput; result: StudentRecord[] };
   listAvailableRooms: { payload: TokenTermPayload; result: RoomOption[] };
@@ -525,6 +530,12 @@ export const ACTION_DECODERS: ActionDecoderMap = {
     periodKey: requireEnum(p, 'periodKey', GRADING_PERIOD_ORDER),
     status: requireEnum(p, 'status', GRADING_PERIOD_STATUSES),
   }),
+  setGradingPeriodRelease: (p) => ({
+    token: requireString(p, 'token'),
+    termId: requireString(p, 'termId'),
+    periodKey: requireEnum(p, 'periodKey', GRADING_PERIOD_ORDER),
+    released: requireBoolean(p, 'released'),
+  }),
 
   listStudents: (p) => ({
     token: requireString(p, 'token'),
@@ -681,6 +692,8 @@ export function createApiClient(transport: ActionTransport): ApiClient {
     setActiveTerm: (input) => transport.invoke('setActiveTerm', input),
     setGradingPeriodStatus: (input) =>
       transport.invoke('setGradingPeriodStatus', input),
+    setGradingPeriodRelease: (input) =>
+      transport.invoke('setGradingPeriodRelease', input),
 
     listStudents: (input) => transport.invoke('listStudents', input),
     listAvailableRooms: (token, termId) =>

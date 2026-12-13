@@ -185,6 +185,12 @@ const CACHE_POLICY: CachePolicyMap = {
       prefixes: TERM_INVALIDATION_PREFIXES,
     }),
   },
+  setGradingPeriodRelease: {
+    invalidate: ([input]) => ({
+      token: input.token,
+      prefixes: TERM_INVALIDATION_PREFIXES,
+    }),
+  },
 
   listStudents: {
     readKey: ([input]) =>

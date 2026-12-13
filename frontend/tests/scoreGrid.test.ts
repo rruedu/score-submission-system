@@ -18,8 +18,8 @@ const SAMPLE_DETAIL: TeachingAssignmentDetail = {
     isActive: true,
     createdAt: '2026-01-01T00:00:00Z',
     periodControls: [
-      { periodKey: 'pre_midterm', status: 'open', updatedAt: '' },
-      { periodKey: 'midterm', status: 'locked', updatedAt: '' },
+      { periodKey: 'pre_midterm', status: 'open', studentReleased: false, updatedAt: '' },
+      { periodKey: 'midterm', status: 'locked', studentReleased: false, updatedAt: '' },
     ],
   },
   assignment: {

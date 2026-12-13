@@ -79,6 +79,7 @@ export const GRADING_PERIOD_LABELS: Record<GradingPeriodKey, string> = {
 export interface PeriodControl {
   periodKey: GradingPeriodKey;
   status: GradingPeriodStatus;
+  studentReleased: boolean;
   updatedAt: string;
 }
 

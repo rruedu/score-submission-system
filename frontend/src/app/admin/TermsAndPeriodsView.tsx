@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import {
   GRADING_PERIOD_LABELS,
+  type AcademicTerm,
   type ApiClient,
   type GradingPeriodKey,
   type GradingPeriodStatus,
@@ -80,19 +81,35 @@ export function TermsAndPeriodsView({ api, token }: TermsAndPeriodsViewProps) {
     }
   };
 
+  const updateTermControl = async (options: {
+    loadingTitle: string;
+    successTitle: string;
+    errorFallback: string;
+    task: () => Promise<AcademicTerm>;
+  }) => {
+    setErrorMessage(null);
+    setStatusMessage(null);
+    const updated = await runWithPopup({
+      ...options,
+      onError: setErrorMessage,
+      onSuccess: setStatusMessage,
+    });
+    if (updated) {
+      setCachedTerms((prev) =>
+        (prev ?? []).map((t) => (t.id === updated.id ? updated : t)),
+      );
+    }
+  };
+
   const handlePeriodStatusChange = async (
     termId: string,
     periodKey: GradingPeriodKey,
     status: GradingPeriodStatus,
   ) => {
-    setErrorMessage(null);
-    setStatusMessage(null);
-    const updated = await runWithPopup({
+    await updateTermControl({
       loadingTitle: 'กำลังอัปเดตสถานะช่วงคะแนน...',
       successTitle: `อัปเดตสถานะช่วงคะแนน ${GRADING_PERIOD_LABELS[periodKey]} แล้ว`,
       errorFallback: 'เปลี่ยนสถานะช่วงคะแนนไม่สำเร็จ',
-      onError: setErrorMessage,
-      onSuccess: setStatusMessage,
       task: () =>
         api.setGradingPeriodStatus({
           token,
@@ -101,11 +118,30 @@ export function TermsAndPeriodsView({ api, token }: TermsAndPeriodsViewProps) {
           status,
         }),
     });
-    if (updated) {
-      setCachedTerms((prev) =>
-        (prev ?? []).map((t) => (t.id === updated.id ? updated : t)),
-      );
-    }
+  };
+
+  const handlePeriodReleaseToggle = async (
+    termId: string,
+    periodKey: GradingPeriodKey,
+    released: boolean,
+  ) => {
+    const periodLabel = GRADING_PERIOD_LABELS[periodKey];
+    await updateTermControl({
+      loadingTitle: released
+        ? 'กำลังเปิดประกาศผลคะแนน...'
+        : 'กำลังปิดประกาศผลคะแนน...',
+      successTitle: released
+        ? `เปิดประกาศผลคะแนนช่วง${periodLabel}ให้นักเรียนดูแล้ว`
+        : `ปิดประกาศผลคะแนนช่วง${periodLabel}แล้ว`,
+      errorFallback: 'อัปเดตสถานะการประกาศผลคะแนนไม่สำเร็จ',
+      task: () =>
+        api.setGradingPeriodRelease({
+          token,
+          termId,
+          periodKey,
+          released,
+        }),
+    });
   };
 
   return (
@@ -185,7 +221,7 @@ export function TermsAndPeriodsView({ api, token }: TermsAndPeriodsViewProps) {
                     {term.isActive ? (
                       <span className="badge badge-success">ภาคเรียนปัจจุบัน</span>
                     ) : (
-                      <span className="badge badge-muted">ภาคเรียนเก่า (อ่านอย่างเดียว)</span>
+                      <span className="badge badge-muted">ภาคเรียนเก่า (ครูอ่านอย่างเดียว)</span>
                     )}
                   </div>
                   {!term.isActive && (
@@ -199,39 +235,81 @@ export function TermsAndPeriodsView({ api, token }: TermsAndPeriodsViewProps) {
                   )}
                 </div>
 
-                <table className="data-table" style={{ marginTop: '0.75rem' }}>
-                  <thead>
-                    <tr>
-                      <th>ช่วงคะแนน</th>
-                      <th>สถานะการเปิดรับสำหรับครู</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {term.periodControls.map((control) => (
-                      <tr key={control.periodKey}>
-                        <td>{GRADING_PERIOD_LABELS[control.periodKey]}</td>
-                        <td>
-                          <select
-                            aria-label={`สถานะช่วงคะแนน ${GRADING_PERIOD_LABELS[control.periodKey]}`}
-                            value={control.status}
-                            disabled={!term.isActive}
-                            onChange={(e) =>
-                              void handlePeriodStatusChange(
-                                term.id,
-                                control.periodKey,
-                                e.target.value as GradingPeriodStatus,
-                              )
-                            }
-                          >
-                            <option value="hidden">ยังไม่เปิด (ซ่อนจากครู)</option>
-                            <option value="open">เปิดรับ (กรอก/แก้ไขได้)</option>
-                            <option value="locked">ปิดรับแล้ว (อ่านอย่างเดียว)</option>
-                          </select>
-                        </td>
+                <div className="table-scroll" style={{ marginTop: '0.75rem' }}>
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>ช่วงคะแนน</th>
+                        <th>สถานะการเปิดรับสำหรับครู</th>
+                        <th>การประกาศผลคะแนนให้นักเรียนดู</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {term.periodControls.map((control) => {
+                        const periodLabel = GRADING_PERIOD_LABELS[control.periodKey];
+                        return (
+                          <tr key={control.periodKey}>
+                            <td>{periodLabel}</td>
+                            <td>
+                              <select
+                                aria-label={`สถานะช่วงคะแนน ${periodLabel}`}
+                                value={control.status}
+                                disabled={!term.isActive}
+                                onChange={(e) =>
+                                  void handlePeriodStatusChange(
+                                    term.id,
+                                    control.periodKey,
+                                    e.target.value as GradingPeriodStatus,
+                                  )
+                                }
+                              >
+                                <option value="hidden">ยังไม่เปิด (ซ่อนจากครู)</option>
+                                <option value="open">เปิดรับ (กรอก/แก้ไขได้)</option>
+                                <option value="locked">ปิดรับแล้ว (อ่านอย่างเดียว)</option>
+                              </select>
+                            </td>
+                            <td>
+                              <div className="row-actions" style={{ alignItems: 'center' }}>
+                                <span
+                                  className={
+                                    control.studentReleased
+                                      ? 'badge badge-success'
+                                      : 'badge badge-muted'
+                                  }
+                                >
+                                  {control.studentReleased
+                                    ? 'เปิดประกาศผลให้นักเรียนดู'
+                                    : 'ยังไม่ประกาศ'}
+                                </span>
+                                <button
+                                  type="button"
+                                  className={
+                                    control.studentReleased
+                                      ? 'btn-secondary'
+                                      : 'btn-primary'
+                                  }
+                                  aria-label={`${control.studentReleased ? 'ปิดประกาศผลคะแนน' : 'เปิดประกาศผลคะแนน'} ${periodLabel} (${term.displayLabel})`}
+                                  aria-pressed={control.studentReleased}
+                                  onClick={() =>
+                                    void handlePeriodReleaseToggle(
+                                      term.id,
+                                      control.periodKey,
+                                      !control.studentReleased,
+                                    )
+                                  }
+                                >
+                                  {control.studentReleased
+                                    ? 'ปิดประกาศผล'
+                                    : 'เปิดประกาศผล'}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             ))}
           </div>

@@ -11,8 +11,8 @@ const SAMPLE_REPORT: RoomScoreReportData = {
     isActive: true,
     createdAt: '',
     periodControls: [
-      { periodKey: 'pre_midterm', status: 'open', updatedAt: '' },
-      { periodKey: 'midterm', status: 'locked', updatedAt: '' },
+      { periodKey: 'pre_midterm', status: 'open', studentReleased: false, updatedAt: '' },
+      { periodKey: 'midterm', status: 'locked', studentReleased: false, updatedAt: '' },
     ],
   },
   gradeLevel: 'ม.1',

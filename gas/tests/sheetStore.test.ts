@@ -249,4 +249,59 @@ describe('Deepened SheetStore contract (in-memory & GAS adapter)', () => {
       }
     }
   });
+
+  it('appends missing schema columns when ensureSheet or upsertRows runs on a legacy sheet', () => {
+    const env = createFakeGasEnvironment();
+    restoreGas = env.restore;
+
+    const legacyHeaders = ['term_id', 'period_key', 'status', 'updated_at'] as const;
+    const upgradedHeaders = [
+      'term_id',
+      'period_key',
+      'status',
+      'updated_at',
+      'student_released',
+    ] as const;
+
+    const stores = [
+      { label: 'inMemory', store: createInMemorySheetStore() },
+      { label: 'gas', store: createGasSheetStore('fake-id') },
+    ];
+
+    for (const { store } of stores) {
+      store.ensureSheet('PeriodControls', legacyHeaders);
+      store.appendRows('PeriodControls', [
+        {
+          term_id: 'term-1',
+          period_key: 'pre_midterm',
+          status: 'open',
+          updated_at: '2026-01-01T00:00:00Z',
+        },
+      ]);
+
+      // Legacy row has no student_released value yet
+      expect(store.getRows('PeriodControls')[0]?.student_released ?? '').toBe('');
+
+      // Calling ensureSheet with upgraded headers appends the new column without losing existing data
+      store.ensureSheet('PeriodControls', upgradedHeaders);
+      store.upsertRows('PeriodControls', ['term_id', 'period_key'], [
+        {
+          term_id: 'term-1',
+          period_key: 'pre_midterm',
+          student_released: 'true',
+          updated_at: '2026-01-02T00:00:00Z',
+        },
+      ]);
+
+      const rows = store.getRows('PeriodControls');
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toEqual({
+        term_id: 'term-1',
+        period_key: 'pre_midterm',
+        status: 'open',
+        updated_at: '2026-01-02T00:00:00Z',
+        student_released: 'true',
+      });
+    }
+  });
 });

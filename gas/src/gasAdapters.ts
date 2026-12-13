@@ -1,6 +1,7 @@
 import type { Clock, CryptoProvider } from './ports.js';
 import {
   applyUpsertRows,
+  findMissingHeaders,
   normalizeSheetRow,
   SHEET_HEADERS,
   type SheetName,
@@ -137,6 +138,28 @@ export function createGasSheetStore(spreadsheetId: string): SheetStore {
         headerRange.setNumberFormat('@');
         headerRange.setValues([[...headers]]);
         tableCache.set(name, { headers: [...headers], rows: [] });
+        return;
+      }
+      if (headers.length > 0) {
+        const existingHeaders = readHeadersOnly(name, sheet);
+        const missing = findMissingHeaders(existingHeaders, headers);
+        if (missing.length > 0) {
+          const startCol = existingHeaders.length + 1;
+          const range = sheet.getRange(1, startCol, 1, missing.length);
+          range.setNumberFormat('@');
+          range.setValues([missing]);
+          const cached = tableCache.get(name);
+          if (cached) {
+            cached.headers = [...existingHeaders, ...missing];
+            for (const row of cached.rows) {
+              for (const col of missing) {
+                if (!(col in row)) {
+                  row[col] = '';
+                }
+              }
+            }
+          }
+        }
       }
     },
 
