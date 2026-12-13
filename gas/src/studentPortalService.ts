@@ -17,6 +17,7 @@ import {
   readStudentRoomScores,
   type StudentPortalEnrollment,
 } from './studentPortalCache.js';
+import { isStudentEnrolledInAssignment } from './teachingAssignmentPolicy.js';
 
 export function createStudentPortalService(ctx: ServiceContext) {
   return {
@@ -76,8 +77,14 @@ export function createStudentPortalService(ctx: ServiceContext) {
         student.room,
       );
 
-      const assignments: StudentPortalAssignmentRow[] =
-        roomScores.assignments.map((assignment) => {
+      const assignments: StudentPortalAssignmentRow[] = roomScores.assignments
+        .filter((assignment) =>
+          isStudentEnrolledInAssignment(
+            assignment.enrolledStudentIds,
+            selectedEnrollment.studentId,
+          ),
+        )
+        .map((assignment) => {
           const studentScores = roomScores.getStudentAssignmentScores(
             selectedEnrollment.studentId,
             assignment.assignmentId,

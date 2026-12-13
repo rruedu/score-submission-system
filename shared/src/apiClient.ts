@@ -2,6 +2,7 @@ import type {
   AcademicTerm,
   AccountStatus,
   AdminDashboardData,
+  AssignmentStudentScope,
   AuditLogEntry,
   AuthenticatedAccount,
   AuthenticatedStudent,
@@ -27,6 +28,7 @@ import type {
   TeacherAccountSummary,
   TeacherSignatureEntry,
   TeachingAssignmentDetail,
+  TeachingAssignmentRosterData,
   TeachingAssignmentSummary,
 } from './types.js';
 
@@ -121,6 +123,13 @@ export interface ListStudentsInput {
   room?: string;
 }
 
+export interface ListRoomStudentsInput {
+  token: string;
+  termId: string;
+  gradeLevel: string;
+  room: string;
+}
+
 export interface UpsertStudentInput {
   token: string;
   studentId?: string;
@@ -158,6 +167,7 @@ export interface CreateTeachingAssignmentInput {
   subjectCode: string;
   subjectName: string;
   maxScores: MaxScoresByPeriod;
+  enrolledStudentIds?: readonly string[] | null;
 }
 
 export interface CreateTeachingAssignmentsInput {
@@ -167,6 +177,7 @@ export interface CreateTeachingAssignmentsInput {
   subjectCode: string;
   subjectName: string;
   maxScores: MaxScoresByPeriod;
+  enrolledStudentIds?: readonly string[] | null;
 }
 
 export interface UpdateTeachingAssignmentInput {
@@ -175,6 +186,13 @@ export interface UpdateTeachingAssignmentInput {
   subjectCode: string;
   subjectName: string;
   maxScores: MaxScoresByPeriod;
+}
+
+export interface UpdateTeachingAssignmentStudentsInput {
+  token: string;
+  assignmentId: string;
+  studentScope: AssignmentStudentScope;
+  enrolledStudentIds?: readonly string[];
 }
 
 export interface DeleteTeachingAssignmentInput {
@@ -289,6 +307,7 @@ export interface ApiClient {
   ): Promise<AcademicTerm>;
 
   listStudents(input: ListStudentsInput): Promise<StudentRecord[]>;
+  listRoomStudents(input: ListRoomStudentsInput): Promise<StudentRecord[]>;
   listAvailableRooms(token: string, termId: string): Promise<RoomOption[]>;
   upsertStudent(input: UpsertStudentInput): Promise<StudentRecord>;
   bulkImportStudents(input: BulkImportStudentsInput): Promise<BulkImportResult>;
@@ -308,6 +327,13 @@ export interface ApiClient {
   ): Promise<TeachingAssignmentSummary[]>;
   updateTeachingAssignment(
     input: UpdateTeachingAssignmentInput,
+  ): Promise<TeachingAssignmentSummary>;
+  getTeachingAssignmentRoster(
+    token: string,
+    assignmentId: string,
+  ): Promise<TeachingAssignmentRosterData>;
+  updateTeachingAssignmentStudents(
+    input: UpdateTeachingAssignmentStudentsInput,
   ): Promise<TeachingAssignmentSummary>;
   deleteTeachingAssignment(input: DeleteTeachingAssignmentInput): Promise<void>;
   getTeachingAssignmentDetail(

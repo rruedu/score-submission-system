@@ -434,6 +434,15 @@ export function AdminDashboardView({
                       </strong>
                       <div className="subtitle">
                         {assignment.gradeLevel}/{assignment.room}
+                        {assignment.studentScope === 'selected_students' && (
+                          <>
+                            {' '}
+                            <span className="badge badge-muted">
+                              เลือกเรียน {assignment.activeStudentCount}/
+                              {assignment.roomActiveStudentCount} คน
+                            </span>
+                          </>
+                        )}
                       </div>
                     </td>
                     <td>{assignment.teacherName}</td>

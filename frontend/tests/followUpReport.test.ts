@@ -51,6 +51,7 @@ const SAMPLE_REPORT: RoomScoreReportData = {
         post_midterm: 'not_started',
         final: 'not_started',
       },
+      enrolledStudentIds: null,
       scoresByStudentId: {
         's-1': { pre_midterm: 28, midterm: null }, // pass, midterm max=0 skipped
         's-2': { pre_midterm: 15, midterm: null }, // exact half -> pass!
@@ -69,6 +70,7 @@ const SAMPLE_REPORT: RoomScoreReportData = {
         post_midterm: 'not_started',
         final: 'not_started',
       },
+      enrolledStudentIds: null,
       scoresByStudentId: {
         's-1': { pre_midterm: 0, midterm: null }, // pre_midterm 0/25 below half, midterm missing
         's-2': { pre_midterm: 12.5, midterm: 10 }, // both exact half -> pass all!

@@ -505,6 +505,7 @@ describe('Printable Score Reports UI', () => {
           post_midterm: 'submitted' as const,
           final: 'submitted' as const,
         },
+        enrolledStudentIds: null,
         scoresByStudentId: {
           s1: { pre_midterm: 20, midterm: 18, post_midterm: 22, final: 25 },
         },

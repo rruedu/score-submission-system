@@ -59,6 +59,7 @@ const ACTION_HANDLERS: ActionHandlerMap = {
   setGradingPeriodRelease: (b, p) => b.setGradingPeriodRelease(p),
 
   listStudents: (b, p) => b.listStudents(p),
+  listRoomStudents: (b, p) => b.listRoomStudents(p),
   listAvailableRooms: (b, p) => b.listAvailableRooms(p.token, p.termId),
   upsertStudent: (b, p) => b.upsertStudent(p),
   bulkImportStudents: (b, p) => b.bulkImportStudents(p),
@@ -68,6 +69,10 @@ const ACTION_HANDLERS: ActionHandlerMap = {
   createTeachingAssignment: (b, p) => b.createTeachingAssignment(p),
   createTeachingAssignments: (b, p) => b.createTeachingAssignments(p),
   updateTeachingAssignment: (b, p) => b.updateTeachingAssignment(p),
+  getTeachingAssignmentRoster: (b, p) =>
+    b.getTeachingAssignmentRoster(p.token, p.assignmentId),
+  updateTeachingAssignmentStudents: (b, p) =>
+    b.updateTeachingAssignmentStudents(p),
   deleteTeachingAssignment: (b, p) => {
     b.deleteTeachingAssignment(p);
     return null;

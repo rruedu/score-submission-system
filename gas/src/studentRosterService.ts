@@ -4,6 +4,7 @@ import {
   type BulkImportStudentsInput,
   type CopyStudentsFromTermInput,
   type CopyStudentsResult,
+  type ListRoomStudentsInput,
   type ListStudentsInput,
   type RoomOption,
   type StudentRecord,
@@ -41,6 +42,20 @@ export function createStudentRosterService(ctx: ServiceContext) {
         )
         .map(toStudentRecord)
         .sort(sortStudents);
+    },
+
+    listRoomStudents(input: ListRoomStudentsInput): StudentRecord[] {
+      requireAuthenticatedRow(ctx, input.token);
+      const gradeLevel = input.gradeLevel.trim();
+      const room = input.room.trim();
+      if (!gradeLevel || !room) {
+        return [];
+      }
+      return loadTermSnapshot(ctx.store, input.termId, {
+        room: { gradeLevel, room },
+      })
+        .getActiveStudents(gradeLevel, room)
+        .slice();
     },
 
     listAvailableRooms(token: string, termId: string): RoomOption[] {

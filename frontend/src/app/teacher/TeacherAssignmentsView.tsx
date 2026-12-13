@@ -1,10 +1,13 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   GRADING_PERIOD_LABELS,
   GRADING_PERIOD_ORDER,
   type ApiClient,
+  type AssignmentStudentScope,
   type MaxScoresByPeriod,
+  type StudentRecord,
   type TeachingAssignmentDetail,
+  type TeachingAssignmentRosterData,
   type TeachingAssignmentSummary,
 } from '@shared/index.js';
 import { confirmDialog, runWithPopup } from '../../utils/popup.js';
@@ -23,6 +26,10 @@ import {
 import { LoadingCard, RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
 import { useAcademicTerms } from '../useAcademicTerms.js';
 import { useCachedQuery } from '../useCachedQuery.js';
+import {
+  AssignmentStudentPicker,
+  type SelectableStudentItem,
+} from './AssignmentStudentPicker.js';
 
 interface TeacherAssignmentsViewProps {
   api: ApiClient;
@@ -50,6 +57,16 @@ export function TeacherAssignmentsView({
   const formRef = useRef<HTMLFormElement | null>(null);
 
   const [selectedRoomKeys, setSelectedRoomKeys] = useState<string[]>([]);
+  const [createStudentScope, setCreateStudentScope] =
+    useState<AssignmentStudentScope>('whole_room');
+  const [createRoomStudents, setCreateRoomStudents] = useState<StudentRecord[]>(
+    [],
+  );
+  const [createRoomStudentsLoading, setCreateRoomStudentsLoading] =
+    useState(false);
+  const [createSelectedStudentIds, setCreateSelectedStudentIds] = useState<
+    string[]
+  >([]);
 
   const roomsQuery = useCachedQuery(api, 'listAvailableRooms', termArgs, {
     silent: true,
@@ -94,6 +111,12 @@ export function TeacherAssignmentsView({
     ...DEFAULT_MAX_SCORES,
   });
 
+  const [editingRoster, setEditingRoster] =
+    useState<TeachingAssignmentRosterData | null>(null);
+  const [rosterScope, setRosterScope] =
+    useState<AssignmentStudentScope>('whole_room');
+  const [rosterSelectedIds, setRosterSelectedIds] = useState<string[]>([]);
+
   const selectedTerm = terms.find((t) => t.id === selectedTermId) ?? null;
 
   const roomPicker = useMemo(
@@ -107,6 +130,68 @@ export function TeacherAssignmentsView({
     [rooms, assignments, subjectCode, selectedRoomKeys],
   );
 
+  const singleSelectedRoomTarget = useMemo(() => {
+    if (roomPicker.effectiveSelectedRoomKeys.length !== 1) {
+      return null;
+    }
+    return resolveSelectedRoomTargets(roomPicker.effectiveSelectedRoomKeys)[0] ?? null;
+  }, [roomPicker.effectiveSelectedRoomKeys]);
+
+  // Reset create-form student selection whenever the single target room changes
+  useEffect(() => {
+    setCreateStudentScope('whole_room');
+    setCreateSelectedStudentIds([]);
+    setCreateRoomStudents([]);
+  }, [
+    selectedTermId,
+    singleSelectedRoomTarget?.gradeLevel,
+    singleSelectedRoomTarget?.room,
+  ]);
+
+  // Load room students on demand only when teacher opts into selected_students on 1 room
+  useEffect(() => {
+    if (
+      !selectedTermId ||
+      !singleSelectedRoomTarget ||
+      createStudentScope !== 'selected_students'
+    ) {
+      return;
+    }
+    let cancelled = false;
+    setCreateRoomStudentsLoading(true);
+    api
+      .listRoomStudents({
+        token,
+        termId: selectedTermId,
+        gradeLevel: singleSelectedRoomTarget.gradeLevel,
+        room: singleSelectedRoomTarget.room,
+      })
+      .then((studentList) => {
+        if (!cancelled) {
+          setCreateRoomStudents(studentList);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCreateRoomStudents([]);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setCreateRoomStudentsLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    api,
+    token,
+    selectedTermId,
+    singleSelectedRoomTarget,
+    createStudentScope,
+  ]);
+
   const groupedAssignments = useMemo(
     () => groupAndSortAssignments(assignments),
     [assignments],
@@ -114,6 +199,17 @@ export function TeacherAssignmentsView({
 
   const createMaxSum = sumMaxScores(maxScores);
   const editMaxSum = sumMaxScores(editMaxScores);
+
+  const createSelectableStudents = useMemo<SelectableStudentItem[]>(
+    () =>
+      createRoomStudents.map((s) => ({
+        studentId: s.id,
+        studentCode: s.studentCode,
+        fullName: s.fullName,
+        seatNumber: s.seatNumber,
+      })),
+    [createRoomStudents],
+  );
 
   const loadTermData = async (options?: { manual?: boolean }) => {
     setErrorMessage(null);
@@ -149,6 +245,14 @@ export function TeacherAssignmentsView({
     if (targetRooms.length === 0) {
       return;
     }
+    if (
+      targetRooms.length === 1 &&
+      createStudentScope === 'selected_students' &&
+      createSelectedStudentIds.length === 0
+    ) {
+      setErrorMessage('กรุณาเลือกนักเรียนอย่างน้อย 1 คนในโหมดเลือกนักเรียนเฉพาะกลุ่ม');
+      return;
+    }
 
     setErrorMessage(null);
     setStatusMessage(null);
@@ -172,6 +276,11 @@ export function TeacherAssignmentsView({
           subjectCode,
           subjectName,
           maxScores,
+          enrolledStudentIds:
+            targetRooms.length === 1 &&
+            createStudentScope === 'selected_students'
+              ? createSelectedStudentIds
+              : null,
         }),
     });
     if (created) {
@@ -179,6 +288,8 @@ export function TeacherAssignmentsView({
       setSubjectName('');
       setMaxScores({ ...DEFAULT_MAX_SCORES });
       setSelectedRoomKeys([]);
+      setCreateStudentScope('whole_room');
+      setCreateSelectedStudentIds([]);
       await loadTermData();
     }
   };
@@ -203,6 +314,92 @@ export function TeacherAssignmentsView({
     });
     if (updated) {
       setEditingId(null);
+      await loadTermData();
+    }
+  };
+
+  const handleOpenManageStudents = async (item: TeachingAssignmentSummary) => {
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setEditingId(null);
+    const roster = await runWithPopup({
+      loadingTitle: 'กำลังโหลดรายชื่อนักเรียนในห้อง...',
+      errorFallback: 'โหลดรายชื่อนักเรียนในห้องไม่สำเร็จ',
+      onError: setErrorMessage,
+      task: () => api.getTeachingAssignmentRoster(token, item.id),
+    });
+    if (roster) {
+      setEditingRoster(roster);
+      setRosterScope(roster.assignment.studentScope);
+      if (roster.assignment.enrolledStudentIds !== null) {
+        const activeIds = new Set(roster.roomStudents.map((s) => s.studentId));
+        setRosterSelectedIds(
+          roster.assignment.enrolledStudentIds.filter((id) => activeIds.has(id)),
+        );
+      } else {
+        setRosterSelectedIds(roster.roomStudents.map((s) => s.studentId));
+      }
+    }
+  };
+
+  const handleSaveRosterStudents = async () => {
+    if (!editingRoster) {
+      return;
+    }
+    if (
+      rosterScope === 'selected_students' &&
+      rosterSelectedIds.length === 0
+    ) {
+      setErrorMessage('กรุณาเลือกนักเรียนอย่างน้อย 1 คนในโหมดเลือกนักเรียนเฉพาะกลุ่ม');
+      return;
+    }
+
+    if (rosterScope === 'selected_students') {
+      const prevEnrolledSet =
+        editingRoster.assignment.enrolledStudentIds === null
+          ? new Set(editingRoster.roomStudents.map((s) => s.studentId))
+          : new Set(editingRoster.assignment.enrolledStudentIds);
+      const nextSelectedSet = new Set(rosterSelectedIds);
+      const removedScored = editingRoster.roomStudents.filter(
+        (student) =>
+          student.hasAnyScore &&
+          prevEnrolledSet.has(student.studentId) &&
+          !nextSelectedSet.has(student.studentId),
+      );
+      if (removedScored.length > 0) {
+        const confirmed = await confirmDialog(
+          `ยืนยันเอาชื่อนักเรียนที่มีคะแนนแล้วออก (${removedScored.length} คน)?`,
+          'ระบบจะซ่อนรายชื่อนักเรียนออกโดยไม่ลบผลคะแนนเดิม หากกลับมาติ๊กเลือกใหม่ภายหลัง คะแนนเดิมจะกลับมาครบ',
+          'ยืนยันบันทึก',
+        );
+        if (!confirmed) {
+          return;
+        }
+      }
+    }
+
+    setErrorMessage(null);
+    setStatusMessage(null);
+    const updated = await runWithPopup({
+      loadingTitle: 'กำลังบันทึกรายชื่อนักเรียน...',
+      successTitle: 'อัปเดตรายชื่อนักเรียนในรายวิชาเรียบร้อยแล้ว',
+      errorFallback: 'บันทึกรายชื่อนักเรียนไม่สำเร็จ',
+      onError: setErrorMessage,
+      onSuccess: setStatusMessage,
+      task: () =>
+        api.updateTeachingAssignmentStudents({
+          token,
+          assignmentId: editingRoster.assignment.id,
+          studentScope: rosterScope,
+          enrolledStudentIds:
+            rosterScope === 'selected_students' ? rosterSelectedIds : undefined,
+        }),
+    });
+    if (updated) {
+      if (selectedDetail?.assignment.id === editingRoster.assignment.id) {
+        setSelectedDetail(null);
+      }
+      setEditingRoster(null);
       await loadTermData();
     }
   };
@@ -236,6 +433,9 @@ export function TeacherAssignmentsView({
       if (selectedDetail?.assignment.id === item.id) {
         setSelectedDetail(null);
       }
+      if (editingRoster?.assignment.id === item.id) {
+        setEditingRoster(null);
+      }
       await loadTermData();
     }
   };
@@ -252,6 +452,12 @@ export function TeacherAssignmentsView({
       setSelectedDetail(detail);
     }
   };
+
+  const createSubmitDisabled =
+    roomPicker.effectiveSelectedRoomKeys.length === 0 ||
+    (singleSelectedRoomTarget !== null &&
+      createStudentScope === 'selected_students' &&
+      createSelectedStudentIds.length === 0);
 
   if (termsLoading || (loading && assignments.length === 0 && rooms.length === 0)) {
     return <LoadingCard message="กำลังโหลดรายวิชาที่สอน..." />;
@@ -289,6 +495,7 @@ export function TeacherAssignmentsView({
                   setSelectedTermId(e.target.value);
                   setSelectedRoomKeys([]);
                   setSelectedDetail(null);
+                  setEditingRoster(null);
                 }}
               >
                 {terms.map((term) => (
@@ -460,16 +667,51 @@ export function TeacherAssignmentsView({
               )}
             </div>
 
+            {singleSelectedRoomTarget && (
+              <AssignmentStudentPicker
+                scope={createStudentScope}
+                onScopeChange={(nextScope) => {
+                  setCreateStudentScope(nextScope);
+                  if (nextScope === 'whole_room') {
+                    setCreateSelectedStudentIds([]);
+                  }
+                }}
+                students={createSelectableStudents}
+                loading={createRoomStudentsLoading}
+                selectedStudentIds={createSelectedStudentIds}
+                onToggleStudent={(studentId) =>
+                  setCreateSelectedStudentIds((prev) =>
+                    prev.includes(studentId)
+                      ? prev.filter((id) => id !== studentId)
+                      : [...prev, studentId],
+                  )
+                }
+                onSelectAll={() =>
+                  setCreateSelectedStudentIds(
+                    createSelectableStudents.map((s) => s.studentId),
+                  )
+                }
+                onClearAll={() => setCreateSelectedStudentIds([])}
+                roomLabel={`${singleSelectedRoomTarget.gradeLevel}/${singleSelectedRoomTarget.room}`}
+                radioGroupName="create-student-scope"
+              />
+            )}
+
             <div className="row-between">
               <span className="subtitle">
                 {roomPicker.effectiveSelectedRoomKeys.length === 0
                   ? 'กรุณาเลือกอย่างน้อย 1 ห้องเรียนเพื่อบันทึก'
-                  : `พร้อมสร้างรายวิชาที่สอน ${roomPicker.effectiveSelectedRoomKeys.length} ห้อง`}
+                  : singleSelectedRoomTarget &&
+                      createStudentScope === 'selected_students'
+                    ? createSelectedStudentIds.length === 0
+                      ? 'กรุณาเลือกนักเรียนอย่างน้อย 1 คนเพื่อบันทึก'
+                      : `พร้อมสร้างรายวิชาที่สอน (เลือกเรียน ${createSelectedStudentIds.length} คน)`
+                    : `พร้อมสร้างรายวิชาที่สอน ${roomPicker.effectiveSelectedRoomKeys.length} ห้อง`}
               </span>
               <button
                 type="submit"
                 className="btn-primary"
-                disabled={roomPicker.effectiveSelectedRoomKeys.length === 0}
+                disabled={createSubmitDisabled}
               >
                 {roomPicker.effectiveSelectedRoomKeys.length > 0
                   ? `บันทึกรายวิชาที่สอน (${roomPicker.effectiveSelectedRoomKeys.length} ห้อง)`
@@ -584,13 +826,78 @@ export function TeacherAssignmentsView({
                             </button>
                           </div>
                         </div>
+                      ) : editingRoster?.assignment.id === item.id ? (
+                        <div className="stack">
+                          <AssignmentStudentPicker
+                            scope={rosterScope}
+                            onScopeChange={(nextScope) => {
+                              setRosterScope(nextScope);
+                              if (
+                                nextScope === 'selected_students' &&
+                                rosterSelectedIds.length === 0
+                              ) {
+                                setRosterSelectedIds(
+                                  editingRoster.roomStudents.map(
+                                    (s) => s.studentId,
+                                  ),
+                                );
+                              }
+                            }}
+                            students={editingRoster.roomStudents}
+                            selectedStudentIds={rosterSelectedIds}
+                            onToggleStudent={(studentId) =>
+                              setRosterSelectedIds((prev) =>
+                                prev.includes(studentId)
+                                  ? prev.filter((id) => id !== studentId)
+                                  : [...prev, studentId],
+                              )
+                            }
+                            onSelectAll={() =>
+                              setRosterSelectedIds(
+                                editingRoster.roomStudents.map(
+                                  (s) => s.studentId,
+                                ),
+                              )
+                            }
+                            onClearAll={() => setRosterSelectedIds([])}
+                            roomLabel={`${item.gradeLevel}/${item.room}`}
+                            radioGroupName={`roster-scope-${item.id}`}
+                          />
+                          <div className="row-actions">
+                            <button
+                              type="button"
+                              className="btn-primary"
+                              disabled={
+                                rosterScope === 'selected_students' &&
+                                rosterSelectedIds.length === 0
+                              }
+                              onClick={() => void handleSaveRosterStudents()}
+                            >
+                              บันทึกรายชื่อนักเรียน
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              onClick={() => setEditingRoster(null)}
+                            >
+                              ยกเลิก
+                            </button>
+                          </div>
+                        </div>
                       ) : (
                         <div className="row-between">
                           <div>
                             <strong>
                               ห้อง {item.gradeLevel}/{item.room}
                             </strong>{' '}
-                            ({item.activeStudentCount} คน)
+                            {item.studentScope === 'selected_students' ? (
+                              <span className="badge badge-muted">
+                                เลือกเรียน {item.activeStudentCount}/
+                                {item.roomActiveStudentCount} คน
+                              </span>
+                            ) : (
+                              <span>({item.activeStudentCount} คน)</span>
+                            )}
                             <div
                               className="subtitle"
                               style={{ marginTop: '0.25rem' }}
@@ -632,7 +939,17 @@ export function TeacherAssignmentsView({
                                 <button
                                   type="button"
                                   className="btn-secondary"
+                                  onClick={() =>
+                                    void handleOpenManageStudents(item)
+                                  }
+                                >
+                                  จัดการนักเรียน
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-secondary"
                                   onClick={() => {
+                                    setEditingRoster(null);
                                     setEditingId(item.id);
                                     setEditCode(item.subjectCode);
                                     setEditName(item.subjectName);
@@ -665,8 +982,12 @@ export function TeacherAssignmentsView({
       {selectedDetail && (
         <section className="card">
           <h3>
-            ข้อมูลนักเรียนที่ซิงก์กับทะเบียนกลาง: {selectedDetail.assignment.subjectCode}{' '}
-            ({selectedDetail.assignment.gradeLevel}/{selectedDetail.assignment.room})
+            ข้อมูลนักเรียนที่เรียนในรายวิชานี้:{' '}
+            {selectedDetail.assignment.subjectCode} (
+            {selectedDetail.assignment.gradeLevel}/
+            {selectedDetail.assignment.room})
+            {selectedDetail.assignment.studentScope === 'selected_students' &&
+              ` — เลือกเรียน ${selectedDetail.assignment.activeStudentCount}/${selectedDetail.assignment.roomActiveStudentCount} คน`}
           </h3>
           <table className="data-table">
             <thead>

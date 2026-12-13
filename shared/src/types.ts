@@ -224,6 +224,8 @@ export interface VisiblePeriodInfo {
   submittedAt?: string;
 }
 
+export type AssignmentStudentScope = 'whole_room' | 'selected_students';
+
 export interface TeachingAssignmentSummary {
   id: string;
   termId: string;
@@ -238,9 +240,25 @@ export interface TeachingAssignmentSummary {
   submissionStatuses: SubmissionStatusByPeriod;
   submittedAtByPeriod: SubmittedAtByPeriod;
   visiblePeriods: VisiblePeriodInfo[];
+  studentScope: AssignmentStudentScope;
+  enrolledStudentIds: string[] | null;
+  roomActiveStudentCount: number;
   activeStudentCount: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface TeachingAssignmentRosterStudent {
+  studentId: string;
+  studentCode: string;
+  fullName: string;
+  seatNumber: number;
+  hasAnyScore: boolean;
+}
+
+export interface TeachingAssignmentRosterData {
+  assignment: TeachingAssignmentSummary;
+  roomStudents: TeachingAssignmentRosterStudent[];
 }
 
 export interface StudentScoreRow {
@@ -293,6 +311,7 @@ export interface RoomScoreReportAssignment {
   teacherName: string;
   maxScores: MaxScoresByPeriod;
   submissionStatuses: SubmissionStatusByPeriod;
+  enrolledStudentIds: string[] | null;
   scoresByStudentId: Record<string, Partial<ScoreValuesByPeriod>>;
 }
 

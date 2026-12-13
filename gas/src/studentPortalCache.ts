@@ -72,6 +72,7 @@ export interface StudentPortalRoomAssignment {
   teacherName: string;
   maxScores: MaxScoresByPeriod;
   submissionStatuses: SubmissionStatusByPeriod;
+  enrolledStudentIds: string[] | null;
 }
 
 export interface StudentPortalRoomScores {
@@ -116,6 +117,7 @@ interface CachedRoomAssignment {
   teacherName: string;
   maxScores: CachedPeriodTuple<number>;
   submissionStatuses: CachedPeriodTuple<SubmissionStatus>;
+  enrolledStudentIds?: string[] | null;
 }
 
 interface CachedRoomScoreSnapshot {
@@ -325,6 +327,7 @@ function decodeRoomScores(
       teacherName: entry.teacherName,
       maxScores: fromPeriodTuple(entry.maxScores),
       submissionStatuses: fromPeriodTuple(entry.submissionStatuses),
+      enrolledStudentIds: entry.enrolledStudentIds ?? null,
     }),
   );
 
@@ -539,6 +542,7 @@ export function readStudentRoomScores(
       teacherName: entry.teacherName,
       maxScores: toPeriodTuple(entry.maxScores),
       submissionStatuses: toPeriodTuple(entry.submissionStatuses),
+      enrolledStudentIds: entry.enrolledStudentIds,
     };
   });
 
@@ -572,6 +576,7 @@ const ASSIGNMENT_PORTAL_RELEVANT_FIELDS = [
   'max_post_midterm',
   'max_final',
   'submission_status_json',
+  'enrolled_student_ids_json',
 ] as const;
 
 function hasAssignmentPortalRelevantChange(

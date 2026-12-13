@@ -23,6 +23,12 @@ const cacheKeys = {
   terms: (token: string) => `${token}::terms`,
   teachers: (token: string) => `${token}::teachers`,
   students: (token: string, termId: string) => `${token}::students::${termId}`,
+  roomStudents: (
+    token: string,
+    termId: string,
+    gradeLevel: string,
+    room: string,
+  ) => `${token}::roomStudents::${termId}::${gradeLevel}::${room}`,
   rooms: (token: string, termId: string) => `${token}::rooms::${termId}`,
   assignments: (token: string, termId: string) =>
     `${token}::assignments::${termId}`,
@@ -119,6 +125,7 @@ const TERM_INVALIDATION_PREFIXES = [
 
 const STUDENT_INVALIDATION_PREFIXES = [
   'students',
+  'roomStudents',
   'rooms',
   'assignments',
   'detail',
@@ -201,6 +208,15 @@ const CACHE_POLICY: CachePolicyMap = {
         ? cacheKeys.students(input.token, input.termId)
         : null,
   },
+  listRoomStudents: {
+    readKey: ([input]) =>
+      cacheKeys.roomStudents(
+        input.token,
+        input.termId,
+        input.gradeLevel,
+        input.room,
+      ),
+  },
   listAvailableRooms: {
     readKey: ([token, termId]) => cacheKeys.rooms(token, termId),
   },
@@ -239,6 +255,12 @@ const CACHE_POLICY: CachePolicyMap = {
     }),
   },
   updateTeachingAssignment: {
+    invalidate: ([input]) => ({
+      token: input.token,
+      prefixes: ['assignments', 'detail', 'dashboard', 'roomReport'],
+    }),
+  },
+  updateTeachingAssignmentStudents: {
     invalidate: ([input]) => ({
       token: input.token,
       prefixes: ['assignments', 'detail', 'dashboard', 'roomReport'],

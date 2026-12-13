@@ -68,6 +68,7 @@ export const SHEET_HEADERS: Record<SheetName, readonly string[]> = {
     'override_unlock_json',
     'submission_status_json',
     'submitted_at_json',
+    'enrolled_student_ids_json',
     'created_at',
     'updated_at',
   ],

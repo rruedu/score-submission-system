@@ -3,6 +3,7 @@ import {
   GRADING_PERIOD_LABELS,
   GRADING_PERIOD_ORDER,
   normalizeSubjectCode,
+  type AssignmentStudentScope,
   type GradingPeriodKey,
   type GradingPeriodStatus,
   type MaxScoresByPeriod,
@@ -99,21 +100,76 @@ export function parseScoreValuesByPeriod(
   };
 }
 
+export function parseEnrolledStudentIds(row: SheetRow): string[] | null {
+  const raw = (row.enrolled_student_ids_json ?? '').trim();
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return null;
+    }
+    const unique: string[] = [];
+    const seen = new Set<string>();
+    for (const item of parsed) {
+      if (typeof item !== 'string') {
+        continue;
+      }
+      const trimmed = item.trim();
+      if (trimmed && !seen.has(trimmed)) {
+        seen.add(trimmed);
+        unique.push(trimmed);
+      }
+    }
+    return unique;
+  } catch {
+    return null;
+  }
+}
+
+export function isStudentEnrolledInAssignment(
+  enrolledStudentIds: readonly string[] | null,
+  studentId: string,
+): boolean {
+  if (enrolledStudentIds === null) {
+    return true;
+  }
+  return enrolledStudentIds.includes(studentId);
+}
+
+export function filterEnrolledStudents<T extends { id: string }>(
+  roomStudents: readonly T[],
+  enrolledStudentIds: readonly string[] | null,
+): T[] {
+  if (enrolledStudentIds === null) {
+    return [...roomStudents];
+  }
+  const enrolledSet = new Set(enrolledStudentIds);
+  return roomStudents.filter((student) => enrolledSet.has(student.id));
+}
+
 export interface ParsedTeachingAssignmentFields {
   maxScores: MaxScoresByPeriod;
   overrideUnlocks: OverrideUnlocksByPeriod;
   submissionStatuses: SubmissionStatusByPeriod;
   submittedAtByPeriod: SubmittedAtByPeriod;
+  enrolledStudentIds: string[] | null;
+  studentScope: AssignmentStudentScope;
 }
 
 export function parseTeachingAssignmentFields(
   row: SheetRow,
 ): ParsedTeachingAssignmentFields {
+  const enrolledStudentIds = parseEnrolledStudentIds(row);
   return {
     maxScores: parseMaxScores(row),
     overrideUnlocks: parseOverrideUnlocks(row),
     submissionStatuses: parseSubmissionStatuses(row),
     submittedAtByPeriod: parseSubmittedAtMap(row),
+    enrolledStudentIds,
+    studentScope:
+      enrolledStudentIds === null ? 'whole_room' : 'selected_students',
   };
 }
 
@@ -177,6 +233,7 @@ export function buildInitialAssignmentRow(params: {
   subjectCode: string;
   subjectName: string;
   maxScores: MaxScoresByPeriod;
+  enrolledStudentIds?: readonly string[] | null;
   nowIso: string;
 }): SheetRow {
   return {
@@ -194,6 +251,10 @@ export function buildInitialAssignmentRow(params: {
     override_unlock_json: '{}',
     submission_status_json: INITIAL_SUBMISSION_STATUSES_JSON,
     submitted_at_json: '{}',
+    enrolled_student_ids_json:
+      params.enrolledStudentIds && params.enrolledStudentIds.length > 0
+        ? JSON.stringify(params.enrolledStudentIds)
+        : '',
     created_at: params.nowIso,
     updated_at: params.nowIso,
   };
@@ -267,6 +328,128 @@ export function patchSubmissionStatus(
     submission_status_json: JSON.stringify(submissionStatuses),
     submitted_at_json: JSON.stringify(submittedAtByPeriod),
     updated_at: nowIso,
+  };
+}
+
+export function patchAssignmentEnrolledStudents(
+  row: SheetRow,
+  enrolledStudentIds: readonly string[] | null,
+  submissionStatuses: SubmissionStatusByPeriod,
+  submittedAtByPeriod: SubmittedAtByPeriod,
+  nowIso: string,
+): SheetRow {
+  return {
+    ...row,
+    enrolled_student_ids_json:
+      enrolledStudentIds === null ? '' : JSON.stringify(enrolledStudentIds),
+    submission_status_json: JSON.stringify(submissionStatuses),
+    submitted_at_json: JSON.stringify(submittedAtByPeriod),
+    updated_at: nowIso,
+  };
+}
+
+export function validateEnrolledStudentIdsSelection(params: {
+  studentScope: AssignmentStudentScope;
+  enrolledStudentIds?: readonly string[] | null;
+  activeRoomStudentIds: ReadonlySet<string>;
+}): string[] | null {
+  if (params.studentScope === 'whole_room') {
+    return null;
+  }
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const rawId of params.enrolledStudentIds ?? []) {
+    const trimmed = rawId.trim();
+    if (!trimmed || seen.has(trimmed)) {
+      continue;
+    }
+    if (!params.activeRoomStudentIds.has(trimmed)) {
+      throw new ApiError(
+        'VALIDATION_ERROR',
+        'พบนักเรียนที่ไม่ได้อยู่ในห้องเรียนนี้หรือพ้นสภาพแล้ว',
+      );
+    }
+    seen.add(trimmed);
+    unique.push(trimmed);
+  }
+  if (unique.length === 0) {
+    throw new ApiError(
+      'VALIDATION_ERROR',
+      'กรุณาเลือกนักเรียนอย่างน้อย 1 คนในโหมดเลือกนักเรียนเฉพาะกลุ่ม',
+    );
+  }
+  return unique;
+}
+
+export function planUpdateAssignmentStudents(params: {
+  isTermActive: boolean;
+  assignmentRow: SheetRow;
+  studentScope: AssignmentStudentScope;
+  enrolledStudentIds?: readonly string[];
+  activeRoomStudentIds: readonly string[];
+  visiblePeriods: readonly VisiblePeriodInfo[];
+  scoreByStudentId: ReadonlyMap<string, SheetRow>;
+}): {
+  normalizedEnrolledIds: string[] | null;
+  submissionStatuses: SubmissionStatusByPeriod;
+  submittedAtByPeriod: SubmittedAtByPeriod;
+  revertedPeriods: GradingPeriodKey[];
+} {
+  if (!params.isTermActive) {
+    throw new ApiError(
+      'VALIDATION_ERROR',
+      'ไม่สามารถแก้ไขรายชื่อนักเรียนในภาคเรียนเก่าได้',
+    );
+  }
+
+  const normalizedEnrolledIds = validateEnrolledStudentIdsSelection({
+    studentScope: params.studentScope,
+    enrolledStudentIds: params.enrolledStudentIds,
+    activeRoomStudentIds: new Set(params.activeRoomStudentIds),
+  });
+
+  const nextEnrolledActiveIds =
+    normalizedEnrolledIds === null
+      ? params.activeRoomStudentIds
+      : params.activeRoomStudentIds.filter((id) =>
+          normalizedEnrolledIds.includes(id),
+        );
+
+  const submissionStatuses = parseSubmissionStatuses(params.assignmentRow);
+  const submittedAtByPeriod = parseSubmittedAtMap(params.assignmentRow);
+  const revertedPeriods: GradingPeriodKey[] = [];
+
+  for (const periodInfo of params.visiblePeriods) {
+    if (periodInfo.status !== 'open') {
+      continue;
+    }
+    const pk = periodInfo.periodKey;
+    if (submissionStatuses[pk] !== 'submitted') {
+      continue;
+    }
+    const hasMissingScore =
+      nextEnrolledActiveIds.length === 0 ||
+      nextEnrolledActiveIds.some(
+        (studentId) =>
+          parseScoreCell(params.scoreByStudentId.get(studentId)?.[pk]) === null,
+      );
+    if (!hasMissingScore) {
+      continue;
+    }
+    const hasAnyScore = nextEnrolledActiveIds.some(
+      (studentId) =>
+        parseScoreCell(params.scoreByStudentId.get(studentId)?.[pk]) !== null,
+    );
+    submissionStatuses[pk] = hasAnyScore ? 'draft' : 'not_started';
+    delete submittedAtByPeriod[pk];
+    revertedPeriods.push(pk);
+  }
+
+  return {
+    normalizedEnrolledIds,
+    submissionStatuses,
+    submittedAtByPeriod,
+    revertedPeriods,
   };
 }
 

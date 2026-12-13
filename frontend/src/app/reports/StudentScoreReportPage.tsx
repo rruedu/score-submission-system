@@ -75,7 +75,12 @@ export function StudentScoreReportPage({
   printDateText,
   signatureSlots,
 }: StudentScoreReportPageProps) {
-  const density = resolveStudentReportDensity(report.assignments.length);
+  const enrolledAssignments = report.assignments.filter(
+    (assignment) =>
+      assignment.enrolledStudentIds === null ||
+      assignment.enrolledStudentIds.includes(student.studentId),
+  );
+  const density = resolveStudentReportDensity(enrolledAssignments.length);
   const densityClass =
     density === 'normal' ? '' : ` student-report-${density}`;
 
@@ -121,7 +126,7 @@ export function StudentScoreReportPage({
           </tr>
         </thead>
         <tbody>
-          {report.assignments.map((assignment) => {
+          {enrolledAssignments.map((assignment) => {
             const studentScores =
               assignment.scoresByStudentId[student.studentId] ?? {};
             const totalCell = formatTotalScoreCell(

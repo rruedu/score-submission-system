@@ -12,10 +12,13 @@ import { createInMemorySheetStore } from '../src/sheetStore.js';
 import { createNodeCryptoProvider, createTestClock } from './testPorts.js';
 
 describe('Shared Action Contract & GAS Router', () => {
-  it('lists all 45 canonical actions in ACTION_NAMES', () => {
-    expect(ACTION_NAMES).toHaveLength(45);
-    expect(new Set(ACTION_NAMES).size).toBe(45);
+  it('lists all 48 canonical actions in ACTION_NAMES', () => {
+    expect(ACTION_NAMES).toHaveLength(48);
+    expect(new Set(ACTION_NAMES).size).toBe(48);
     expect(ACTION_NAMES).toContain('setGradingPeriodRelease');
+    expect(ACTION_NAMES).toContain('listRoomStudents');
+    expect(ACTION_NAMES).toContain('getTeachingAssignmentRoster');
+    expect(ACTION_NAMES).toContain('updateTeachingAssignmentStudents');
     expect(ACTION_NAMES).toContain('studentLogin');
     expect(ACTION_NAMES).toContain('studentGetSession');
     expect(ACTION_NAMES).toContain('studentChangePassword');

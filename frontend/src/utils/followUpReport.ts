@@ -122,6 +122,12 @@ export function buildRoomFollowUpSummary(
     let studentMissing = 0;
 
     for (const assignment of report.assignments) {
+      if (
+        assignment.enrolledStudentIds !== null &&
+        !assignment.enrolledStudentIds.includes(student.studentId)
+      ) {
+        continue;
+      }
       const issues = collectAssignmentIssuesForStudent(
         assignment,
         student.studentId,

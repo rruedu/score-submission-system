@@ -12,6 +12,7 @@ import type {
   GetConsolidatedExportInput,
   GetRoomScoreReportInput,
   ListAuditLogsInput,
+  ListRoomStudentsInput,
   ListStudentsInput,
   LoginInput,
   ResetStudentPasswordInput,
@@ -34,6 +35,7 @@ import type {
   UpdateTeacherInput,
   UpdateTeacherSignatureInput,
   UpdateTeachingAssignmentInput,
+  UpdateTeachingAssignmentStudentsInput,
   UpsertStudentInput,
 } from './apiClient.js';
 import {
@@ -42,6 +44,7 @@ import {
   type AcademicTerm,
   type AccountStatus,
   type AdminDashboardData,
+  type AssignmentStudentScope,
   type AuditLogEntry,
   type AuthenticatedAccount,
   type AuthenticatedStudent,
@@ -67,6 +70,7 @@ import {
   type TeacherAccountSummary,
   type TeacherSignatureEntry,
   type TeachingAssignmentDetail,
+  type TeachingAssignmentRosterData,
   type TeachingAssignmentSummary,
 } from './types.js';
 
@@ -127,6 +131,7 @@ export interface ActionContractMap {
   };
 
   listStudents: { payload: ListStudentsInput; result: StudentRecord[] };
+  listRoomStudents: { payload: ListRoomStudentsInput; result: StudentRecord[] };
   listAvailableRooms: { payload: TokenTermPayload; result: RoomOption[] };
   upsertStudent: { payload: UpsertStudentInput; result: StudentRecord };
   bulkImportStudents: { payload: BulkImportStudentsInput; result: BulkImportResult };
@@ -149,6 +154,14 @@ export interface ActionContractMap {
   };
   updateTeachingAssignment: {
     payload: UpdateTeachingAssignmentInput;
+    result: TeachingAssignmentSummary;
+  };
+  getTeachingAssignmentRoster: {
+    payload: TokenAssignmentPayload;
+    result: TeachingAssignmentRosterData;
+  };
+  updateTeachingAssignmentStudents: {
+    payload: UpdateTeachingAssignmentStudentsInput;
     result: TeachingAssignmentSummary;
   };
   deleteTeachingAssignment: {
@@ -221,6 +234,10 @@ export interface ActionTransport {
 
 const ACCOUNT_STATUSES: readonly AccountStatus[] = ['active', 'disabled'];
 const STUDENT_STATUSES: readonly StudentStatus[] = ['active', 'withdrawn'];
+const ASSIGNMENT_STUDENT_SCOPES: readonly AssignmentStudentScope[] = [
+  'whole_room',
+  'selected_students',
+];
 const GRADING_PERIOD_STATUSES: readonly GradingPeriodStatus[] = [
   'hidden',
   'open',
@@ -313,6 +330,37 @@ function optionalBoolean(
     validationError(key);
   }
   return value;
+}
+
+function optionalStringArray(
+  payload: Record<string, unknown>,
+  key: string,
+): string[] | undefined {
+  const value = payload[key];
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) {
+    validationError(key);
+  }
+  return value as string[];
+}
+
+function optionalNullableStringArray(
+  payload: Record<string, unknown>,
+  key: string,
+): string[] | null | undefined {
+  const value = payload[key];
+  if (value === undefined) {
+    return undefined;
+  }
+  if (value === null) {
+    return null;
+  }
+  if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) {
+    validationError(key);
+  }
+  return value as string[];
 }
 
 function requireEnum<T extends string>(
@@ -590,6 +638,7 @@ export const ACTION_DECODERS: ActionDecoderMap = {
     gradeLevel: optionalString(p, 'gradeLevel'),
     room: optionalString(p, 'room'),
   }),
+  listRoomStudents: decodeRoomScope,
   listAvailableRooms: decodeTokenTerm,
   upsertStudent: (p) => ({
     token: requireString(p, 'token'),
@@ -622,6 +671,7 @@ export const ACTION_DECODERS: ActionDecoderMap = {
     subjectCode: requireString(p, 'subjectCode'),
     subjectName: requireString(p, 'subjectName'),
     maxScores: requireMaxScores(p, 'maxScores'),
+    enrolledStudentIds: optionalNullableStringArray(p, 'enrolledStudentIds'),
   }),
   createTeachingAssignments: (p) => ({
     token: requireString(p, 'token'),
@@ -630,6 +680,7 @@ export const ACTION_DECODERS: ActionDecoderMap = {
     subjectCode: requireString(p, 'subjectCode'),
     subjectName: requireString(p, 'subjectName'),
     maxScores: requireMaxScores(p, 'maxScores'),
+    enrolledStudentIds: optionalNullableStringArray(p, 'enrolledStudentIds'),
   }),
   updateTeachingAssignment: (p) => ({
     token: requireString(p, 'token'),
@@ -637,6 +688,16 @@ export const ACTION_DECODERS: ActionDecoderMap = {
     subjectCode: requireString(p, 'subjectCode'),
     subjectName: requireString(p, 'subjectName'),
     maxScores: requireMaxScores(p, 'maxScores'),
+  }),
+  getTeachingAssignmentRoster: (p) => ({
+    token: requireString(p, 'token'),
+    assignmentId: requireString(p, 'assignmentId'),
+  }),
+  updateTeachingAssignmentStudents: (p) => ({
+    token: requireString(p, 'token'),
+    assignmentId: requireString(p, 'assignmentId'),
+    studentScope: requireEnum(p, 'studentScope', ASSIGNMENT_STUDENT_SCOPES),
+    enrolledStudentIds: optionalStringArray(p, 'enrolledStudentIds'),
   }),
   deleteTeachingAssignment: (p) => ({
     token: requireString(p, 'token'),
@@ -756,6 +817,7 @@ export function createApiClient(transport: ActionTransport): ApiClient {
       transport.invoke('setGradingPeriodRelease', input),
 
     listStudents: (input) => transport.invoke('listStudents', input),
+    listRoomStudents: (input) => transport.invoke('listRoomStudents', input),
     listAvailableRooms: (token, termId) =>
       transport.invoke('listAvailableRooms', { token, termId }),
     upsertStudent: (input) => transport.invoke('upsertStudent', input),
@@ -771,6 +833,10 @@ export function createApiClient(transport: ActionTransport): ApiClient {
       transport.invoke('createTeachingAssignments', input),
     updateTeachingAssignment: (input) =>
       transport.invoke('updateTeachingAssignment', input),
+    getTeachingAssignmentRoster: (token, assignmentId) =>
+      transport.invoke('getTeachingAssignmentRoster', { token, assignmentId }),
+    updateTeachingAssignmentStudents: (input) =>
+      transport.invoke('updateTeachingAssignmentStudents', input),
     deleteTeachingAssignment: async (input) => {
       await transport.invoke('deleteTeachingAssignment', input);
     },

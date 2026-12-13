@@ -25,6 +25,9 @@ import {
 import type { SheetRow, SheetStore } from './sheetStore.js';
 import {
   buildVisiblePeriods,
+  filterEnrolledStudents,
+  isStudentEnrolledInAssignment,
+  parseEnrolledStudentIds,
   parseMaxScores,
   parsePeriodStatus,
   parseScoreCell,
@@ -36,6 +39,9 @@ import {
 } from './teachingAssignmentPolicy.js';
 
 export {
+  filterEnrolledStudents,
+  isStudentEnrolledInAssignment,
+  parseEnrolledStudentIds,
   parseMaxScores,
   parseOverrideUnlocks,
   parsePeriodStatus,
@@ -87,6 +93,7 @@ export interface RoomAssignmentWithScores {
   teacherName: string;
   maxScores: MaxScoresByPeriod;
   submissionStatuses: SubmissionStatusByPeriod;
+  enrolledStudentIds: string[] | null;
   scoresByStudentId: ReadonlyMap<string, ScoreValuesByPeriod>;
 }
 
@@ -116,6 +123,7 @@ export function joinRoomAssignmentsWithScores(
       teacherName: getTeacherName(row.teacher_id ?? ''),
       maxScores: parseMaxScores(row),
       submissionStatuses: parseSubmissionStatuses(row),
+      enrolledStudentIds: parseEnrolledStudentIds(row),
       scoresByStudentId,
     };
   });
@@ -280,6 +288,7 @@ export interface TermSnapshot {
   toTermDto(viewerRole: AccountRole): AcademicTerm;
   getActiveStudents(gradeLevel: string, room: string): readonly StudentRecord[];
   getActiveStudentCount(gradeLevel: string, room: string): number;
+  getEnrolledStudents(assignmentRow: SheetRow): readonly StudentRecord[];
   hasRoom(gradeLevel: string, room: string): boolean;
   listRoomOptions(): RoomOption[];
   getAssignmentScoresByStudentId(
@@ -458,6 +467,19 @@ export function loadTermSnapshot(
   const getActiveStudentCount = (gradeLevel: string, room: string): number =>
     getActiveStudents(gradeLevel, room).length;
 
+  const getEnrolledStudents = (
+    assignmentRow: SheetRow,
+  ): readonly StudentRecord[] => {
+    const roomStudents = getActiveStudents(
+      assignmentRow.grade_level ?? '',
+      assignmentRow.room ?? '',
+    );
+    return filterEnrolledStudents(
+      roomStudents,
+      parseEnrolledStudentIds(assignmentRow),
+    );
+  };
+
   const hasRoom = (gradeLevel: string, room: string): boolean =>
     ensureStudents().roomOptionsByKey.has(roomKey(gradeLevel, room));
 
@@ -507,6 +529,11 @@ export function loadTermSnapshot(
     const gradeLevel = assignmentRow.grade_level ?? '';
     const room = assignmentRow.room ?? '';
     const fields = parseTeachingAssignmentFields(assignmentRow);
+    const roomStudents = getActiveStudents(gradeLevel, room);
+    const enrolledStudents = filterEnrolledStudents(
+      roomStudents,
+      fields.enrolledStudentIds,
+    );
 
     return {
       id: assignmentRow.assignment_id ?? '',
@@ -526,7 +553,10 @@ export function loadTermSnapshot(
         isActive,
         getGlobalPeriodStatus,
       ),
-      activeStudentCount: getActiveStudentCount(gradeLevel, room),
+      studentScope: fields.studentScope,
+      enrolledStudentIds: fields.enrolledStudentIds,
+      roomActiveStudentCount: roomStudents.length,
+      activeStudentCount: enrolledStudents.length,
       createdAt: assignmentRow.created_at ?? '',
       updatedAt: assignmentRow.updated_at ?? '',
     };
@@ -536,18 +566,16 @@ export function loadTermSnapshot(
     assignmentRow: SheetRow,
     viewerRole: AccountRole,
   ): TeachingAssignmentDetail => {
-    const gradeLevel = assignmentRow.grade_level ?? '';
-    const room = assignmentRow.room ?? '';
     const summary = toAssignmentSummary(assignmentRow);
     const visibleKeys = new Set<GradingPeriodKey>(
       summary.visiblePeriods.map((p) => p.periodKey),
     );
-    const activeStudents = getActiveStudents(gradeLevel, room);
+    const enrolledStudents = getEnrolledStudents(assignmentRow);
     const scoreByStudentId = getAssignmentScoresByStudentId(
       assignmentRow.assignment_id ?? '',
     );
 
-    const students: StudentScoreRow[] = activeStudents.map((student) => {
+    const students: StudentScoreRow[] = enrolledStudents.map((student) => {
       const rawScore = scoreByStudentId.get(student.id);
       const scores: Partial<ScoreValuesByPeriod> = {};
       for (const key of GRADING_PERIOD_ORDER) {
@@ -574,9 +602,7 @@ export function loadTermSnapshot(
 
   const toAdminAssignmentRows = (): AdminAssignmentRow[] =>
     ensureAssignments().map((row) => {
-      const gradeLevel = row.grade_level ?? '';
-      const room = row.room ?? '';
-      const activeStudents = getActiveStudents(gradeLevel, room);
+      const enrolledStudents = getEnrolledStudents(row);
       const scoreByStudentId = getAssignmentScoresByStudentId(
         row.assignment_id ?? '',
       );
@@ -587,7 +613,7 @@ export function loadTermSnapshot(
       >;
       for (const periodKey of GRADING_PERIOD_ORDER) {
         let enteredCount = 0;
-        for (const student of activeStudents) {
+        for (const student of enrolledStudents) {
           const scoreRow = scoreByStudentId.get(student.id);
           if (parseScoreCell(scoreRow?.[periodKey]) !== null) {
             enteredCount += 1;
@@ -595,7 +621,7 @@ export function loadTermSnapshot(
         }
         completionByPeriod[periodKey] = {
           enteredCount,
-          totalActiveCount: activeStudents.length,
+          totalActiveCount: enrolledStudents.length,
         };
       }
 
@@ -642,6 +668,14 @@ export function loadTermSnapshot(
         > = {};
 
         for (const student of students) {
+          if (
+            !isStudentEnrolledInAssignment(
+              entry.enrolledStudentIds,
+              student.studentId,
+            )
+          ) {
+            continue;
+          }
           const parsedScores = entry.scoresByStudentId.get(student.studentId);
           const scores: Partial<ScoreValuesByPeriod> = {};
           for (const key of visiblePeriodKeys) {
@@ -657,6 +691,7 @@ export function loadTermSnapshot(
           teacherName: entry.teacherName,
           maxScores: entry.maxScores,
           submissionStatuses: entry.submissionStatuses,
+          enrolledStudentIds: entry.enrolledStudentIds,
           scoresByStudentId,
         };
       });
@@ -683,6 +718,7 @@ export function loadTermSnapshot(
     toTermDto,
     getActiveStudents,
     getActiveStudentCount,
+    getEnrolledStudents,
     hasRoom,
     listRoomOptions,
     getAssignmentScoresByStudentId,
