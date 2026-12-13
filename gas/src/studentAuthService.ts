@@ -2,12 +2,20 @@ import {
   ApiError,
   STUDENT_AUTH_LIMITS,
   type AuthenticatedStudent,
+  type ResetStudentPasswordInput,
+  type StudentAccountListData,
+  type StudentAccountOverview,
   type StudentChangePasswordInput,
   type StudentLoginInput,
   type StudentLoginResult,
   type StudentSessionScope,
 } from '@shared/index.js';
-import { hashPassword, type ServiceContext } from './context.js';
+import {
+  appendAuditLog,
+  hashPassword,
+  requireAuthenticatedRow,
+  type ServiceContext,
+} from './context.js';
 import type { SheetRow } from './sheetStore.js';
 import {
   computeCredentialVersion,
@@ -15,6 +23,7 @@ import {
   signStudentToken,
   timingSafeEqualStrings,
 } from './studentToken.js';
+import { sortStudents, toStudentRecord } from './termSnapshot.js';
 
 const LOCKOUT_CACHE_PREFIX = 'student_login_fail:';
 
@@ -46,13 +55,15 @@ function verifyStoredPassword(
   return timingSafeEqualStrings(expectedHash, accountRow?.password_hash ?? '');
 }
 
+function findActiveTermRow(ctx: ServiceContext): SheetRow | undefined {
+  return ctx.store.getRows('Terms').find((row) => row.is_active === 'true');
+}
+
 function resolveActiveStudentInCurrentTerm(
   ctx: ServiceContext,
   studentCode: string,
 ): { activeTerm: SheetRow; studentRow: SheetRow } {
-  const activeTerm = ctx.store
-    .getRows('Terms')
-    .find((row) => row.is_active === 'true');
+  const activeTerm = findActiveTermRow(ctx);
   if (!activeTerm) {
     throw new ApiError(
       'ACCOUNT_DISABLED',
@@ -366,6 +377,115 @@ export function createStudentAuthService(ctx: ServiceContext) {
           expiresAt,
           student: toAuthenticatedStudent(studentRow, activeTerm, 'active'),
         };
+      });
+    },
+
+    listStudentAccounts(token: string): StudentAccountListData {
+      requireAuthenticatedRow(ctx, token);
+      const activeTerm = findActiveTermRow(ctx);
+      if (!activeTerm || !activeTerm.term_id) {
+        return {
+          termId: null,
+          termDisplayLabel: '',
+          items: [],
+        };
+      }
+
+      const accountByCode = new Map<string, SheetRow>();
+      for (const accountRow of ctx.store.getRowsOrEmpty('StudentAccounts')) {
+        const code = (accountRow.student_code ?? '').trim();
+        if (code) {
+          accountByCode.set(code, accountRow);
+        }
+      }
+
+      const activeStudents = ctx.store
+        .getRows('Students')
+        .filter(
+          (row) => row.term_id === activeTerm.term_id && row.status === 'active',
+        )
+        .map(toStudentRecord)
+        .sort(sortStudents);
+
+      const items: StudentAccountOverview[] = activeStudents.map((student) => {
+        const normalizedCode = student.studentCode.trim();
+        const accountRow = accountByCode.get(normalizedCode);
+        const isDefault = isInitialOrResetAccount(accountRow);
+        return {
+          studentId: student.id,
+          studentCode: normalizedCode,
+          fullName: student.fullName,
+          gradeLevel: student.gradeLevel,
+          room: student.room,
+          seatNumber: student.seatNumber,
+          passwordStatus: isDefault ? 'default' : 'custom',
+        };
+      });
+
+      return {
+        termId: activeTerm.term_id,
+        termDisplayLabel: activeTerm.display_label ?? '',
+        items,
+      };
+    },
+
+    resetStudentPassword(input: ResetStudentPasswordInput): void {
+      requireAuthenticatedRow(ctx, input.token);
+      const studentCode = input.studentCode.trim();
+      if (!studentCode) {
+        throw new ApiError('VALIDATION_ERROR', 'กรุณาระบุรหัสนักเรียน');
+      }
+
+      ctx.store.withLock(() => {
+        const actorRow = requireAuthenticatedRow(ctx, input.token);
+        const activeTerm = findActiveTermRow(ctx);
+        if (!activeTerm || !activeTerm.term_id) {
+          throw new ApiError('NOT_FOUND', 'ยังไม่มีภาคเรียนปัจจุบันที่เปิดใช้งาน');
+        }
+
+        const studentRow = ctx.store
+          .getRows('Students')
+          .find(
+            (row) =>
+              row.term_id === activeTerm.term_id &&
+              (row.student_code ?? '').trim() === studentCode &&
+              row.status === 'active',
+          );
+        if (!studentRow) {
+          throw new ApiError(
+            'NOT_FOUND',
+            'ไม่พบข้อมูลนักเรียนที่กำลังศึกษาในภาคเรียนปัจจุบัน',
+          );
+        }
+
+        const nowIso = ctx.clock.now().toISOString();
+        ctx.store.upsertRows('StudentAccounts', ['student_code'], [
+          {
+            student_code: studentCode,
+            salt: '',
+            password_hash: '',
+            must_change_password: 'true',
+            password_updated_at: nowIso,
+            updated_at: nowIso,
+            updated_by: actorRow.user_id ?? '',
+          },
+        ]);
+
+        clearStudentLoginLockout(ctx, studentCode);
+
+        appendAuditLog(
+          ctx,
+          actorRow.user_id ?? '',
+          'RESET_STUDENT_PASSWORD',
+          studentCode,
+          {
+            studentCode,
+            studentName: studentRow.full_name ?? '',
+            gradeLevel: studentRow.grade_level ?? '',
+            room: studentRow.room ?? '',
+          },
+          nowIso,
+        );
       });
     },
   };

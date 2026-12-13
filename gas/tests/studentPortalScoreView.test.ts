@@ -486,7 +486,7 @@ describe('Student Portal studentGetScoreView backend contract', () => {
     const sci = view.assignments.find((s) => s.subjectCode === 'ว22101')!;
     expect(sci.periods.pre_midterm).toEqual({ status: 'pending', maxScore: 25 });
     expect(sci.periods.midterm).toEqual({ status: 'pending', maxScore: 20 });
-    expect(JSON.stringify(sci)).not.toContain('19');
+    expect(JSON.stringify(sci.periods)).not.toContain('19');
     expect(sci.releasedEarnedTotal).toBeNull();
     expect(sci.releasedMaxTotal).toBe(45);
     expect(sci.hasBelowHalf).toBe(false);

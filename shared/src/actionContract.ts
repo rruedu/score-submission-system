@@ -14,6 +14,7 @@ import type {
   ListAuditLogsInput,
   ListStudentsInput,
   LoginInput,
+  ResetStudentPasswordInput,
   ResetTeacherPasswordInput,
   RoomTarget,
   SaveScoreBatchInput,
@@ -58,6 +59,7 @@ import {
   type RoomScoreReportData,
   type SchoolProfile,
   type SignatureDirectory,
+  type StudentAccountListData,
   type StudentLoginResult,
   type StudentRecord,
   type StudentScoreViewData,
@@ -99,6 +101,14 @@ export interface ActionContractMap {
   studentGetScoreView: {
     payload: StudentGetScoreViewInput;
     result: StudentScoreViewData;
+  };
+  listStudentAccounts: {
+    payload: TokenPayload;
+    result: StudentAccountListData;
+  };
+  resetStudentPassword: {
+    payload: ResetStudentPasswordInput;
+    result: null;
   };
 
   listTeachers: { payload: TokenPayload; result: TeacherAccountSummary[] };
@@ -523,6 +533,11 @@ export const ACTION_DECODERS: ActionDecoderMap = {
     token: requireString(p, 'token'),
     termId: optionalString(p, 'termId'),
   }),
+  listStudentAccounts: decodeToken,
+  resetStudentPassword: (p) => ({
+    token: requireString(p, 'token'),
+    studentCode: requireString(p, 'studentCode'),
+  }),
 
   listTeachers: decodeToken,
   createTeacher: (p) => ({
@@ -718,6 +733,11 @@ export function createApiClient(transport: ActionTransport): ApiClient {
       transport.invoke('studentChangePassword', input),
     studentGetScoreView: (input) =>
       transport.invoke('studentGetScoreView', input),
+    listStudentAccounts: (token) =>
+      transport.invoke('listStudentAccounts', { token }),
+    resetStudentPassword: async (input) => {
+      await transport.invoke('resetStudentPassword', input);
+    },
 
     listTeachers: (token) => transport.invoke('listTeachers', { token }),
     createTeacher: (input) => transport.invoke('createTeacher', input),

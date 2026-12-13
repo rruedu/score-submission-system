@@ -72,6 +72,19 @@ export interface StudentScoreViewData {
   assignments: StudentPortalAssignmentRow[];
 }
 
+export type StudentPasswordStatus = 'default' | 'custom';
+
+export interface StudentAccountOverview extends StudentPortalProfile {
+  studentId: string;
+  passwordStatus: StudentPasswordStatus;
+}
+
+export interface StudentAccountListData {
+  termId: string | null;
+  termDisplayLabel: string;
+  items: StudentAccountOverview[];
+}
+
 export interface AuthenticatedAccount {
   id: string;
   username: string;

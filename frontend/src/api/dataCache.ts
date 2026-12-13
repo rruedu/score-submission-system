@@ -38,6 +38,7 @@ const cacheKeys = {
   ) => `${token}::roomReport::${termId}::${gradeLevel}::${room}`,
   signatures: (token: string) => `${token}::signatures`,
   auditLogs: (token: string, limit: number) => `${token}::auditLogs::${limit}`,
+  studentAccounts: (token: string) => `${token}::studentAccounts`,
 };
 
 function peekCached<T>(api: ApiClient, key: string): T | undefined {
@@ -113,6 +114,7 @@ const TERM_INVALIDATION_PREFIXES = [
   'detail',
   'dashboard',
   'roomReport',
+  'studentAccounts',
 ] as const;
 
 const STUDENT_INVALIDATION_PREFIXES = [
@@ -122,6 +124,7 @@ const STUDENT_INVALIDATION_PREFIXES = [
   'detail',
   'dashboard',
   'roomReport',
+  'studentAccounts',
 ] as const;
 
 const SCORE_INVALIDATION_PREFIXES = [
@@ -294,6 +297,15 @@ const CACHE_POLICY: CachePolicyMap = {
   },
   listAuditLogs: {
     readKey: ([input]) => cacheKeys.auditLogs(input.token, input.limit ?? 200),
+  },
+  listStudentAccounts: {
+    readKey: ([token]) => cacheKeys.studentAccounts(token),
+  },
+  resetStudentPassword: {
+    invalidate: ([input]) => ({
+      token: input.token,
+      prefixes: ['studentAccounts'],
+    }),
   },
 
   updateSchoolProfile: {

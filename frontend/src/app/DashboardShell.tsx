@@ -36,6 +36,7 @@ import {
   ScoreReportView,
   type ScoreReportTab,
 } from './teacher/ScoreReportView.js';
+import { StudentPasswordResetView } from './teacher/StudentPasswordResetView.js';
 import { TeacherAssignmentsView } from './teacher/TeacherAssignmentsView.js';
 
 interface DashboardShellProps {
@@ -63,6 +64,7 @@ type TeacherSection =
   | 'assignments'
   | 'scores'
   | 'reports'
+  | 'student-passwords'
   | 'signature'
   | 'password';
 
@@ -90,6 +92,7 @@ const TEACHER_NAV: readonly NavEntry[] = [
   { id: 'assignments', label: 'รายวิชาที่สอน', iconClass: 'nav-icon-indigo', Icon: BookOpenIcon },
   { id: 'scores', label: 'กรอกและนำเข้าคะแนน', iconClass: 'nav-icon-pink', Icon: GridEditIcon },
   { id: 'reports', label: 'พิมพ์รายงานคะแนน', iconClass: 'nav-icon-emerald', Icon: PrinterIcon },
+  { id: 'student-passwords', label: 'รีเซ็ตรหัสนักเรียน', iconClass: 'nav-icon-violet', Icon: KeyIcon },
   { id: 'signature', label: 'ลายเซ็นของฉัน', iconClass: 'nav-icon-amber', Icon: SignatureIcon },
 ];
 
@@ -254,6 +257,9 @@ export function DashboardShell({
           schoolProfile={schoolProfile}
         />
       );
+    }
+    if (account.role === 'teacher' && activeSection === 'student-passwords') {
+      return <StudentPasswordResetView api={api} token={token} />;
     }
     if (account.role === 'teacher' && activeSection === 'signature') {
       return <MySignatureView api={api} token={token} account={account} />;

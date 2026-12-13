@@ -1,5 +1,9 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import type { ApiClient, StudentRecord } from '@shared/index.js';
+import type {
+  ApiClient,
+  StudentPasswordStatus,
+  StudentRecord,
+} from '@shared/index.js';
 import {
   validateStudentImportRows,
   type ParsedStudentPreviewRow,
@@ -10,6 +14,10 @@ import {
   showSuccessToast,
 } from '../../utils/popup.js';
 import { LoadingCard, RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
+import {
+  confirmAndResetStudentPassword,
+  StudentPasswordStatusBadge,
+} from '../studentPasswordReset.js';
 import { useAcademicTerms } from '../useAcademicTerms.js';
 import { useCachedQuery } from '../useCachedQuery.js';
 import { BulkImportCard } from './BulkImportCard.js';
@@ -45,6 +53,24 @@ export function StudentRosterView({
     },
   );
   const allStudents = studentsQuery.data ?? [];
+  const selectedTerm = terms.find((t) => t.id === selectedTermId);
+  const isSelectedTermActive = Boolean(selectedTerm?.isActive);
+  const studentAccountsQuery = useCachedQuery(
+    api,
+    'listStudentAccounts',
+    !termsLoading && isSelectedTermActive ? [token] : null,
+    {
+      errorFallback: 'โหลดสถานะรหัสผ่านนักเรียนไม่สำเร็จ',
+      silent: true,
+    },
+  );
+  const passwordStatusByCode = useMemo(() => {
+    const map = new Map<string, StudentPasswordStatus>();
+    for (const item of studentAccountsQuery.data?.items ?? []) {
+      map.set(item.studentCode, item.passwordStatus);
+    }
+    return map;
+  }, [studentAccountsQuery.data]);
   const loading = studentsQuery.loading;
   const refreshing = studentsQuery.refreshing;
   const [gradeFilter, setGradeFilter] = useState('');
@@ -52,7 +78,11 @@ export function StudentRosterView({
   const [studentSearch, setStudentSearch] = useState('');
   const [copySourceTermId, setCopySourceTermId] = useState('');
   const [actionError, setErrorMessage] = useState<string | null>(null);
-  const errorMessage = actionError ?? studentsQuery.error ?? termsError;
+  const errorMessage =
+    actionError ??
+    studentsQuery.error ??
+    studentAccountsQuery.error ??
+    termsError;
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const [studentCode, setStudentCode] = useState('');
@@ -70,10 +100,33 @@ export function StudentRosterView({
 
   const loadStudents = studentsQuery.reload;
 
+  const reloadRosterAndAccounts = async (options?: { manual?: boolean }) => {
+    await loadStudents(options);
+    if (isSelectedTermActive) {
+      await studentAccountsQuery.reload();
+    }
+  };
+
   const handleManualRefresh = async () => {
     setErrorMessage(null);
     await reloadTerms();
-    await loadStudents({ manual: true });
+    await reloadRosterAndAccounts({ manual: true });
+  };
+
+  const handleResetStudentPassword = async (student: StudentRecord) => {
+    setErrorMessage(null);
+    setStatusMessage(null);
+    const didReset = await confirmAndResetStudentPassword({
+      api,
+      token,
+      studentCode: student.studentCode,
+      fullName: student.fullName,
+      onError: setErrorMessage,
+      onSuccess: setStatusMessage,
+    });
+    if (didReset) {
+      await studentAccountsQuery.reload();
+    }
   };
 
   const distinctGrades = useMemo(
@@ -144,7 +197,7 @@ export function StudentRosterView({
           : `คัดลอกนักเรียนสำเร็จ ${res.copiedCount} คน`;
       setStatusMessage(msg);
       showSuccessToast(msg);
-      await loadStudents();
+      await reloadRosterAndAccounts();
     }
   };
 
@@ -177,7 +230,7 @@ export function StudentRosterView({
       setStudentCode('');
       setFullName('');
       setSeatNumber('');
-      await loadStudents();
+      await reloadRosterAndAccounts();
     }
   };
 
@@ -205,7 +258,7 @@ export function StudentRosterView({
     });
     if (updated) {
       setEditingId(null);
-      await loadStudents();
+      await reloadRosterAndAccounts();
     }
   };
 
@@ -232,7 +285,7 @@ export function StudentRosterView({
         }),
     });
     if (updated) {
-      await loadStudents();
+      await reloadRosterAndAccounts();
     }
   };
 
@@ -456,7 +509,7 @@ export function StudentRosterView({
         }
         onError={setErrorMessage}
         onStatus={setStatusMessage}
-        onImported={() => loadStudents()}
+        onImported={() => reloadRosterAndAccounts()}
       />
 
       <section className="card">
@@ -514,6 +567,7 @@ export function StudentRosterView({
         ) : filteredStudents.length === 0 ? (
           <p className="subtitle">ยังไม่มีข้อมูลนักเรียนในเงื่อนไขที่เลือก</p>
         ) : (
+          <div className="table-scroll">
           <table className="data-table">
             <thead>
               <tr>
@@ -522,11 +576,31 @@ export function StudentRosterView({
                 <th>ชั้น/ห้อง</th>
                 <th>เลขที่</th>
                 <th>สถานะ</th>
+                <th>รหัสผ่านนักเรียน</th>
                 <th>จัดการ</th>
               </tr>
             </thead>
             <tbody>
-              {filteredStudents.map((student) => (
+              {filteredStudents.map((student) => {
+                const passwordStatus = passwordStatusByCode.get(
+                  student.studentCode.trim(),
+                );
+                const passwordStatusCell = (
+                  <td>
+                    {isSelectedTermActive && student.status === 'active' ? (
+                      passwordStatus ? (
+                        <StudentPasswordStatusBadge status={passwordStatus} />
+                      ) : studentAccountsQuery.loading ? (
+                        <span className="subtitle">กำลังโหลด...</span>
+                      ) : (
+                        '-'
+                      )
+                    ) : (
+                      '-'
+                    )}
+                  </td>
+                );
+                return (
                 <tr key={student.id}>
                   {editingId === student.id ? (
                     <>
@@ -584,6 +658,7 @@ export function StudentRosterView({
                           {student.status === 'active' ? 'กำลังเรียน' : 'ย้ายออกแล้ว'}
                         </span>
                       </td>
+                      {passwordStatusCell}
                       <td>
                         <div className="row-actions">
                           <button
@@ -622,6 +697,7 @@ export function StudentRosterView({
                           {student.status === 'active' ? 'กำลังเรียน' : 'ย้ายออกแล้ว'}
                         </span>
                       </td>
+                      {passwordStatusCell}
                       <td>
                         <div className="row-actions">
                           <button
@@ -645,14 +721,28 @@ export function StudentRosterView({
                           >
                             {student.status === 'active' ? 'ย้ายออก' : 'คืนสถานะปกติ'}
                           </button>
+                          {isSelectedTermActive && student.status === 'active' && (
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              aria-label={`รีเซ็ตรหัสผ่าน ${student.studentCode} ${student.fullName}`}
+                              onClick={() =>
+                                void handleResetStudentPassword(student)
+                              }
+                            >
+                              รีเซ็ตรหัสผ่าน
+                            </button>
+                          )}
                         </div>
                       </td>
                     </>
                   )}
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
+          </div>
         )}
       </section>
     </div>

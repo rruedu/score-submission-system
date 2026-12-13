@@ -12,14 +12,16 @@ import { createInMemorySheetStore } from '../src/sheetStore.js';
 import { createNodeCryptoProvider, createTestClock } from './testPorts.js';
 
 describe('Shared Action Contract & GAS Router', () => {
-  it('lists all 43 canonical actions in ACTION_NAMES', () => {
-    expect(ACTION_NAMES).toHaveLength(43);
-    expect(new Set(ACTION_NAMES).size).toBe(43);
+  it('lists all 45 canonical actions in ACTION_NAMES', () => {
+    expect(ACTION_NAMES).toHaveLength(45);
+    expect(new Set(ACTION_NAMES).size).toBe(45);
     expect(ACTION_NAMES).toContain('setGradingPeriodRelease');
     expect(ACTION_NAMES).toContain('studentLogin');
     expect(ACTION_NAMES).toContain('studentGetSession');
     expect(ACTION_NAMES).toContain('studentChangePassword');
     expect(ACTION_NAMES).toContain('studentGetScoreView');
+    expect(ACTION_NAMES).toContain('listStudentAccounts');
+    expect(ACTION_NAMES).toContain('resetStudentPassword');
   });
 
   it('rejects unknown enum values instead of silently coercing them', () => {
@@ -216,6 +218,24 @@ describe('Shared Action Contract & GAS Router', () => {
     ).toEqual({
       token: 'st1.abc.def',
       termId: 'term-1',
+    });
+
+    expect(
+      decodeActionPayload('listStudentAccounts', {
+        token: 'tok',
+      }),
+    ).toEqual({
+      token: 'tok',
+    });
+
+    expect(
+      decodeActionPayload('resetStudentPassword', {
+        token: 'tok',
+        studentCode: '69001',
+      }),
+    ).toEqual({
+      token: 'tok',
+      studentCode: '69001',
     });
   });
 
