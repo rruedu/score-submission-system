@@ -137,8 +137,13 @@ describe('Electronic Signatures Management and Student Score Report Rendering', 
       await screen.findByText('บันทึกลายเซ็นอิเล็กทรอนิกส์เรียบร้อยแล้ว'),
     ).toBeInTheDocument();
 
-    // 4. Teacher 1 opens พิมพ์รายงานคะแนน -> selects Advisor 1 & Advisor 2 from system teachers
+    // 4. Teacher 1 opens พิมพ์รายงานคะแนน -> selects room -> selects Advisor 1 & Advisor 2 from system teachers
     await user.click(screen.getByRole('button', { name: 'พิมพ์รายงานคะแนน' }));
+    await screen.findByRole('option', { name: /ม\.1\/1/ });
+    await user.selectOptions(
+      screen.getByLabelText('ระดับชั้น / ห้องเรียน'),
+      'ม.1::1',
+    );
     const heading = await screen.findByRole('heading', {
       name: 'ใบแจ้งผลคะแนนรายบุคคล',
     });

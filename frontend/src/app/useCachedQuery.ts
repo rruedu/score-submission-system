@@ -182,6 +182,7 @@ export function useCachedQuery<K extends ActionName>(
 export interface UseTermAssignmentsOptions {
   enabled: boolean;
   initialAssignmentId?: string;
+  autoSelectFirst?: boolean;
 }
 
 /**
@@ -194,7 +195,7 @@ export function useTermAssignments(
   termId: string,
   options: UseTermAssignmentsOptions,
 ) {
-  const { enabled, initialAssignmentId } = options;
+  const { enabled, initialAssignmentId, autoSelectFirst = true } = options;
   const queryArgs: [string, string] | null =
     enabled && termId ? [token, termId] : null;
 
@@ -203,7 +204,7 @@ export function useTermAssignments(
       if (initialAssignmentId) {
         return initialAssignmentId;
       }
-      if (!queryArgs) {
+      if (!autoSelectFirst || !queryArgs) {
         return '';
       }
       const cached = peekActionCache(api, 'listTeachingAssignments', queryArgs);
@@ -223,11 +224,14 @@ export function useTermAssignments(
         setSelectedAssignmentId('');
         return;
       }
-      setSelectedAssignmentId((prev) =>
-        prev && list.some((a) => a.id === prev) ? prev : list[0]!.id,
-      );
+      setSelectedAssignmentId((prev) => {
+        if (prev && list.some((a) => a.id === prev)) {
+          return prev;
+        }
+        return autoSelectFirst ? list[0]!.id : '';
+      });
     },
-    [],
+    [autoSelectFirst],
   );
 
   const query = useCachedQuery(api, 'listTeachingAssignments', queryArgs, {

@@ -50,10 +50,20 @@ export function StudentScoreReportPanel({
   const [showElectronicSignatures, setShowElectronicSignatures] =
     useState(true);
 
-  const signaturesQuery = useCachedQuery(api, 'getSignatureDirectory', [token], {
-    silent: true,
-    errorFallback: 'โหลดลายเซ็นอิเล็กทรอนิกส์ไม่สำเร็จ',
-  });
+  const parsedRoom = useMemo(
+    () => parseRoomKey(selectedRoomKey),
+    [selectedRoomKey],
+  );
+
+  const signaturesQuery = useCachedQuery(
+    api,
+    'getSignatureDirectory',
+    parsedRoom ? [token] : null,
+    {
+      silent: true,
+      errorFallback: 'โหลดลายเซ็นอิเล็กทรอนิกส์ไม่สำเร็จ',
+    },
+  );
   const signatureDir = signaturesQuery.data ?? null;
 
   const reconcileRoomSelection = (list: RoomOption[]) => {
@@ -62,10 +72,9 @@ export function StudentScoreReportPanel({
       return;
     }
     setSelectedRoomKey((prev) =>
-      prev &&
-      list.some((r) => formatRoomKey(r.gradeLevel, r.room) === prev)
+      prev && list.some((r) => formatRoomKey(r.gradeLevel, r.room) === prev)
         ? prev
-        : formatRoomKey(list[0]!.gradeLevel, list[0]!.room),
+        : '',
     );
   };
 
@@ -86,11 +95,6 @@ export function StudentScoreReportPanel({
       setSelectedRoomKey('');
     }
   }, [termsLoading, selectedTermId]);
-
-  const parsedRoom = useMemo(
-    () => parseRoomKey(selectedRoomKey),
-    [selectedRoomKey],
-  );
 
   const reportQuery = useCachedQuery(
     api,
@@ -185,8 +189,13 @@ export function StudentScoreReportPanel({
   };
 
   const handleManualRefresh = async () => {
-    await Promise.all([reloadTerms(), signaturesQuery.reload()]);
-    await reportQuery.reload({ manual: true });
+    if (parsedRoom) {
+      await Promise.all([reloadTerms(), signaturesQuery.reload()]);
+      await reportQuery.reload({ manual: true });
+      return;
+    }
+    await reloadTerms();
+    await roomsQuery.reload({ manual: true });
   };
 
   const togglePeriod = (periodKey: GradingPeriodKey) => {
@@ -307,6 +316,7 @@ export function StudentScoreReportPanel({
               value={selectedTermId}
               onChange={(e) => {
                 setSelectedTermId(e.target.value);
+                setSelectedRoomKey('');
                 setSelectedStudentId('');
               }}
             >
@@ -331,14 +341,17 @@ export function StudentScoreReportPanel({
               {rooms.length === 0 ? (
                 <option value="">-- ยังไม่มีห้องเรียนในภาคเรียนนี้ --</option>
               ) : (
-                rooms.map((r) => {
-                  const key = formatRoomKey(r.gradeLevel, r.room);
-                  return (
-                    <option key={key} value={key}>
-                      {r.gradeLevel}/{r.room} ({r.activeStudentCount} คน)
-                    </option>
-                  );
-                })
+                <>
+                  <option value="">-- กรุณาเลือกห้องเรียน --</option>
+                  {rooms.map((r) => {
+                    const key = formatRoomKey(r.gradeLevel, r.room);
+                    return (
+                      <option key={key} value={key}>
+                        {r.gradeLevel}/{r.room} ({r.activeStudentCount} คน)
+                      </option>
+                    );
+                  })}
+                </>
               )}
             </select>
           </label>
@@ -362,66 +375,70 @@ export function StudentScoreReportPanel({
           </label>
         </div>
 
-        <div className="grid-form" style={{ marginTop: '0.75rem' }}>
-          <AdvisorPickerField
-            slotLabel="คนที่ 1"
-            teacherId={advisor1.teacherId}
-            manualName={advisor1.manualName}
-            hasMissingSignatureWarning={advisor1.hasMissingSignatureWarning}
-            activeTeachers={activeTeacherOptions}
-            onTeacherIdChange={(advisor1TeacherId) =>
-              updateAdvisors({ advisor1TeacherId })
-            }
-            onManualNameChange={(advisor1Name) =>
-              updateAdvisors({ advisor1: advisor1Name })
-            }
-          />
-          <AdvisorPickerField
-            slotLabel="คนที่ 2"
-            teacherId={advisor2.teacherId}
-            manualName={advisor2.manualName}
-            hasMissingSignatureWarning={advisor2.hasMissingSignatureWarning}
-            activeTeachers={activeTeacherOptions}
-            onTeacherIdChange={(advisor2TeacherId) =>
-              updateAdvisors({ advisor2TeacherId })
-            }
-            onManualNameChange={(advisor2Name) =>
-              updateAdvisors({ advisor2: advisor2Name })
-            }
-          />
-        </div>
-
-        <div
-          className="row-between"
-          style={{ flexWrap: 'wrap', marginTop: '0.75rem', alignItems: 'center' }}
-        >
-          <div className="row-actions" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
-            <label className="checkbox-field">
-              <input
-                type="checkbox"
-                checked={showElectronicSignatures}
-                onChange={(e) => setShowElectronicSignatures(e.target.checked)}
+        {parsedRoom && (
+          <>
+            <div className="grid-form" style={{ marginTop: '0.75rem' }}>
+              <AdvisorPickerField
+                slotLabel="คนที่ 1"
+                teacherId={advisor1.teacherId}
+                manualName={advisor1.manualName}
+                hasMissingSignatureWarning={advisor1.hasMissingSignatureWarning}
+                activeTeachers={activeTeacherOptions}
+                onTeacherIdChange={(advisor1TeacherId) =>
+                  updateAdvisors({ advisor1TeacherId })
+                }
+                onManualNameChange={(advisor1Name) =>
+                  updateAdvisors({ advisor1: advisor1Name })
+                }
               />
-              <span>แสดงลายเซ็นอิเล็กทรอนิกส์ (ครูที่ปรึกษาและผู้อำนวยการโรงเรียน)</span>
-            </label>
-            {showElectronicSignatures &&
-              signatureDir &&
-              !signatureDir.directorSignatureDataUrl && (
-                <span className="subtitle" style={{ fontSize: '0.85rem' }}>
-                  (ยังไม่ได้ตั้งค่าลายเซ็นผู้อำนวยการในหน้าตั้งค่าโรงเรียน)
-                </span>
-              )}
-          </div>
-          {parsedRoom && selectedTermId && (
-            <button
-              type="button"
-              className="btn-secondary btn-compact"
-              onClick={() => void handleSaveRoomAdvisors()}
+              <AdvisorPickerField
+                slotLabel="คนที่ 2"
+                teacherId={advisor2.teacherId}
+                manualName={advisor2.manualName}
+                hasMissingSignatureWarning={advisor2.hasMissingSignatureWarning}
+                activeTeachers={activeTeacherOptions}
+                onTeacherIdChange={(advisor2TeacherId) =>
+                  updateAdvisors({ advisor2TeacherId })
+                }
+                onManualNameChange={(advisor2Name) =>
+                  updateAdvisors({ advisor2: advisor2Name })
+                }
+              />
+            </div>
+
+            <div
+              className="row-between"
+              style={{ flexWrap: 'wrap', marginTop: '0.75rem', alignItems: 'center' }}
             >
-              บันทึกครูที่ปรึกษาห้องนี้
-            </button>
-          )}
-        </div>
+              <div className="row-actions" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
+                <label className="checkbox-field">
+                  <input
+                    type="checkbox"
+                    checked={showElectronicSignatures}
+                    onChange={(e) => setShowElectronicSignatures(e.target.checked)}
+                  />
+                  <span>แสดงลายเซ็นอิเล็กทรอนิกส์ (ครูที่ปรึกษาและผู้อำนวยการโรงเรียน)</span>
+                </label>
+                {showElectronicSignatures &&
+                  signatureDir &&
+                  !signatureDir.directorSignatureDataUrl && (
+                    <span className="subtitle" style={{ fontSize: '0.85rem' }}>
+                      (ยังไม่ได้ตั้งค่าลายเซ็นผู้อำนวยการในหน้าตั้งค่าโรงเรียน)
+                    </span>
+                  )}
+              </div>
+              {selectedTermId && (
+                <button
+                  type="button"
+                  className="btn-secondary btn-compact"
+                  onClick={() => void handleSaveRoomAdvisors()}
+                >
+                  บันทึกครูที่ปรึกษาห้องนี้
+                </button>
+              )}
+            </div>
+          </>
+        )}
 
         {report && visiblePeriodKeys.length > 0 && (
           <PeriodFilterBar

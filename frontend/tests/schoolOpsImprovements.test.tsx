@@ -123,6 +123,11 @@ describe('School operational UI improvements (#1-#6)', () => {
 
     // Teacher saves shared Room Advisors on server
     await user.click(screen.getByRole('button', { name: 'พิมพ์รายงานคะแนน' }));
+    await screen.findByRole('option', { name: /ม\.1\/1/ });
+    await user.selectOptions(
+      screen.getByLabelText('ระดับชั้น / ห้องเรียน'),
+      'ม.1::1',
+    );
     await screen.findByRole('heading', { name: 'ใบแจ้งผลคะแนนรายบุคคล' });
     await user.selectOptions(
       screen.getByLabelText('เลือกครูที่ปรึกษา (คนที่ 1)'),
@@ -152,9 +157,14 @@ describe('School operational UI improvements (#1-#6)', () => {
     await user.type(screen.getByLabelText('รหัสผ่าน'), 'Password123!');
     await user.click(screen.getByRole('button', { name: 'เข้าสู่ระบบ' }));
 
-    // Admin sees server-synced Room Advisors immediately on Student Score Report
+    // Admin sees server-synced Room Advisors immediately after selecting the room
     await user.click(
       await screen.findByRole('button', { name: 'พิมพ์รายงานคะแนน' }),
+    );
+    await screen.findByRole('option', { name: /ม\.1\/1/ });
+    await user.selectOptions(
+      screen.getByLabelText('ระดับชั้น / ห้องเรียน'),
+      'ม.1::1',
     );
     await screen.findByRole('heading', { name: 'ใบแจ้งผลคะแนนรายบุคคล' });
     expect(

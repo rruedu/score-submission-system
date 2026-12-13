@@ -134,9 +134,11 @@ function SubjectScoreReportPanel({
     setSelectedAssignmentId,
     assignmentsLoading,
     assignmentsError,
+    reloadAssignments,
   } = useTermAssignments(api, token, selectedTermId, {
     enabled: !termsLoading,
     initialAssignmentId,
+    autoSelectFirst: false,
   });
 
   const [mode, setMode] = useState<ReportMode>('class');
@@ -176,7 +178,11 @@ function SubjectScoreReportPanel({
 
   const handleManualRefresh = async () => {
     await reloadTerms();
-    await loadDetail({ manual: true });
+    if (selectedAssignmentId) {
+      await loadDetail({ manual: true });
+      return;
+    }
+    await reloadAssignments({ manual: true });
   };
 
   const togglePeriod = (periodKey: GradingPeriodKey) => {
@@ -208,7 +214,10 @@ function SubjectScoreReportPanel({
               <span>ภาคเรียน</span>
               <select
                 value={selectedTermId}
-                onChange={(e) => setSelectedTermId(e.target.value)}
+                onChange={(e) => {
+                  setSelectedTermId(e.target.value);
+                  setSelectedAssignmentId('');
+                }}
               >
                 {terms.map((t) => (
                   <option key={t.id} value={t.id}>
@@ -222,12 +231,20 @@ function SubjectScoreReportPanel({
               <select
                 value={selectedAssignmentId}
                 onChange={(e) => setSelectedAssignmentId(e.target.value)}
+                disabled={assignments.length === 0}
               >
-                {assignments.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.subjectCode} {a.subjectName} ({a.gradeLevel}/{a.room})
-                  </option>
-                ))}
+                {assignments.length === 0 ? (
+                  <option value="">-- ยังไม่มีรายวิชาที่สอน --</option>
+                ) : (
+                  <>
+                    <option value="">-- กรุณาเลือกรายวิชาที่สอน --</option>
+                    {assignments.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.subjectCode} {a.subjectName} ({a.gradeLevel}/{a.room})
+                      </option>
+                    ))}
+                  </>
+                )}
               </select>
             </label>
             <RefreshButton
@@ -282,9 +299,13 @@ function SubjectScoreReportPanel({
 
       {loading && !detail ? (
         <LoadingCard message="กำลังโหลดรายงานคะแนน..." />
-      ) : !detail ? (
+      ) : assignments.length === 0 ? (
         <section className="card">
           <p className="subtitle">ยังไม่มีรายวิชาที่สอนสำหรับออกรายงาน</p>
+        </section>
+      ) : !detail ? (
+        <section className="card">
+          <p className="subtitle">กรุณาเลือกรายวิชาที่สอนเพื่อโหลดรายงานคะแนน</p>
         </section>
       ) : visiblePeriods.length === 0 ? (
         <section className="card">

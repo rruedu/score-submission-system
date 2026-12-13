@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createTestApiClient } from './testApiClient.js';
 import { App } from '../src/app/App.js';
 
@@ -135,17 +135,34 @@ describe('Printable Score Reports UI', () => {
     await api.logout(authB.token);
 
     // Advisor (who teaches ZERO subjects) logs in and opens พิมพ์รายงานคะแนน
+    const roomReportSpy = vi.spyOn(api, 'getRoomScoreReport');
+    const signatureDirSpy = vi.spyOn(api, 'getSignatureDirectory');
+
     render(<App api={api} />);
     await user.type(screen.getByLabelText('ชื่อผู้ใช้'), 'advisor1');
     await user.type(screen.getByLabelText('รหัสผ่าน'), 'Teacher123!');
     await user.click(screen.getByRole('button', { name: 'เข้าสู่ระบบ' }));
     await user.click(await screen.findByRole('button', { name: 'พิมพ์รายงานคะแนน' }));
 
-    // 2 student A4 pages rendered by default (all students in ม.1/1)
+    // Opening the report view must NOT auto-load getRoomScoreReport or getSignatureDirectory until a room is chosen
+    await screen.findByRole('option', { name: /ม\.1\/1/ });
+    expect(roomReportSpy).not.toHaveBeenCalled();
+    expect(signatureDirSpy).not.toHaveBeenCalled();
+    expect(
+      screen.getByText('กรุณาเลือกห้องเรียนเพื่อดูตัวอย่างใบแจ้งผลคะแนน'),
+    ).toBeInTheDocument();
+
+    // Selecting ม.1/1 loads the 2 student A4 pages on demand
+    await user.selectOptions(
+      screen.getByLabelText('ระดับชั้น / ห้องเรียน'),
+      'ม.1::1',
+    );
     const pages = await screen.findAllByRole('heading', {
       name: 'ใบแจ้งผลคะแนนรายบุคคล',
     });
     expect(pages).toHaveLength(2);
+    expect(roomReportSpy).toHaveBeenCalledTimes(1);
+    expect(signatureDirSpy).toHaveBeenCalledTimes(1);
 
     // Hidden periods are never shown
     expect(screen.queryByText(/หลังกลางภาค/)).not.toBeInTheDocument();
@@ -235,6 +252,14 @@ describe('Printable Score Reports UI', () => {
     await user.type(screen.getByLabelText('รหัสผ่าน'), 'Password123!');
     await user.click(screen.getByRole('button', { name: 'เข้าสู่ระบบ' }));
     await user.click(await screen.findByRole('button', { name: 'พิมพ์รายงานคะแนน' }));
+
+    // Admin view also waits for explicit room selection before fetching
+    await screen.findByRole('option', { name: /ม\.1\/1/ });
+    expect(roomReportSpy).toHaveBeenCalledTimes(1);
+    await user.selectOptions(
+      screen.getByLabelText('ระดับชั้น / ห้องเรียน'),
+      'ม.1::1',
+    );
 
     expect(
       await screen.findAllByRole('heading', { name: 'ใบแจ้งผลคะแนนรายบุคคล' }),
@@ -334,7 +359,19 @@ describe('Printable Score Reports UI', () => {
     await user.type(screen.getByLabelText('รหัสผ่าน'), 'Teacher123!');
     await user.click(screen.getByRole('button', { name: 'เข้าสู่ระบบ' }));
 
-    // Clicking พิมพ์รายงาน from Teaching Assignments jumps directly to Subject Score Report tab
+    // Opening พิมพ์รายงานคะแนน -> Subject tab directly does NOT auto-load detail until a subject is selected
+    const detailSpy = vi.spyOn(api, 'getTeachingAssignmentDetail');
+    await user.click(await screen.findByRole('button', { name: 'พิมพ์รายงานคะแนน' }));
+    await user.click(
+      await screen.findByRole('tab', { name: 'รายงานคะแนนรายวิชาที่สอน' }),
+    );
+    await screen.findByRole('option', { name: /ว21101/ });
+    expect(
+      screen.getByText('กรุณาเลือกรายวิชาที่สอนเพื่อโหลดรายงานคะแนน'),
+    ).toBeInTheDocument();
+
+    // Clicking พิมพ์รายงาน from Teaching Assignments still jumps directly & loads that specific assignment
+    detailSpy.mockClear();
     await user.click(await screen.findByRole('button', { name: 'รายวิชาที่สอน' }));
     await user.click(await screen.findByRole('button', { name: 'พิมพ์รายงาน' }));
 

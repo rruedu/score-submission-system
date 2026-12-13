@@ -110,6 +110,11 @@ describe('School Profile Logo, Placement, and SweetAlert2 Popups', () => {
     await user.type(screen.getByLabelText('รหัสผ่าน'), 'Teacher123!');
     await user.click(screen.getByRole('button', { name: 'เข้าสู่ระบบ' }));
     await user.click(await screen.findByRole('button', { name: 'พิมพ์รายงานคะแนน' }));
+    await screen.findByRole('option', { name: /ม\.1\/1/ });
+    await user.selectOptions(
+      screen.getByLabelText('ระดับชั้น / ห้องเรียน'),
+      'ม.1::1',
+    );
 
     expect(
       await screen.findByRole('heading', { name: 'ใบแจ้งผลคะแนนรายบุคคล' }),
