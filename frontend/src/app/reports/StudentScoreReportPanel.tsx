@@ -1,163 +1,30 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   DEFAULT_DIRECTOR_TITLE,
-  GRADING_PERIOD_LABELS,
   type ApiClient,
   type GradingPeriodKey,
   type RoomOption,
-  type RoomScoreReportAssignment,
   type SchoolProfile,
 } from '@shared/index.js';
-import { sumVisibleScores } from '../../utils/scoreSummary.js';
+import {
+  formatRoomKey,
+  formatThaiPrintDate,
+  parseRoomKey,
+} from '../../utils/scoreSummary.js';
 import { LoadingCard, RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
-import { SchoolBrandBlock } from '../SchoolBrandHeader.js';
 import { useAcademicTerms } from '../useAcademicTerms.js';
 import { useCachedQuery } from '../useCachedQuery.js';
+import { AdvisorPickerField, PeriodFilterBar } from './ReportControls.js';
+import {
+  StudentScoreReportPage,
+  type SignatureSlotDisplay,
+} from './StudentScoreReportPage.js';
+import { BLANK_SIGNATURE_LINE, useRoomAdvisors } from './useRoomAdvisors.js';
 
 interface StudentScoreReportPanelProps {
   api: ApiClient;
   token: string;
   schoolProfile: SchoolProfile;
-}
-
-const ADVISOR_STORAGE_PREFIX = 'score_system_room_advisors';
-const BLANK_SIGNATURE_LINE = '......................................................';
-
-interface StoredAdvisors {
-  advisor1TeacherId: string;
-  advisor1: string;
-  advisor2TeacherId: string;
-  advisor2: string;
-}
-
-function getAdvisorStorageKey(termId: string, roomKey: string): string {
-  return `${ADVISOR_STORAGE_PREFIX}::${termId}::${roomKey}`;
-}
-
-function loadStoredAdvisors(termId: string, roomKey: string): StoredAdvisors {
-  if (!termId || !roomKey) {
-    return {
-      advisor1TeacherId: '',
-      advisor1: '',
-      advisor2TeacherId: '',
-      advisor2: '',
-    };
-  }
-  try {
-    const raw = window.localStorage.getItem(getAdvisorStorageKey(termId, roomKey));
-    if (!raw) {
-      return {
-        advisor1TeacherId: '',
-        advisor1: '',
-        advisor2TeacherId: '',
-        advisor2: '',
-      };
-    }
-    const parsed = JSON.parse(raw) as Partial<StoredAdvisors>;
-    return {
-      advisor1TeacherId:
-        typeof parsed.advisor1TeacherId === 'string'
-          ? parsed.advisor1TeacherId
-          : '',
-      advisor1: typeof parsed.advisor1 === 'string' ? parsed.advisor1 : '',
-      advisor2TeacherId:
-        typeof parsed.advisor2TeacherId === 'string'
-          ? parsed.advisor2TeacherId
-          : '',
-      advisor2: typeof parsed.advisor2 === 'string' ? parsed.advisor2 : '',
-    };
-  } catch {
-    return {
-      advisor1TeacherId: '',
-      advisor1: '',
-      advisor2TeacherId: '',
-      advisor2: '',
-    };
-  }
-}
-
-function saveStoredAdvisors(
-  termId: string,
-  roomKey: string,
-  advisors: StoredAdvisors,
-): void {
-  if (!termId || !roomKey) {
-    return;
-  }
-  try {
-    window.localStorage.setItem(
-      getAdvisorStorageKey(termId, roomKey),
-      JSON.stringify(advisors),
-    );
-  } catch {
-    // Ignore storage quota or private-mode errors
-  }
-}
-
-function parseRoomKey(roomKey: string): { gradeLevel: string; room: string } | null {
-  if (!roomKey) {
-    return null;
-  }
-  const sepIndex = roomKey.indexOf('::');
-  if (sepIndex < 0) {
-    return null;
-  }
-  const gradeLevel = roomKey.slice(0, sepIndex);
-  const room = roomKey.slice(sepIndex + 2);
-  if (!gradeLevel || !room) {
-    return null;
-  }
-  return { gradeLevel, room };
-}
-
-interface FormattedScoreCell {
-  text: string;
-  isBelowHalf: boolean;
-}
-
-function formatPeriodScoreCell(
-  value: number | null | undefined,
-  maxScore: number,
-): FormattedScoreCell {
-  if (maxScore <= 0) {
-    return { text: '-', isBelowHalf: false };
-  }
-  if (value === null || value === undefined) {
-    return { text: `- / ${maxScore}`, isBelowHalf: false };
-  }
-  return {
-    text: `${value} / ${maxScore}`,
-    isBelowHalf: value < maxScore / 2,
-  };
-}
-
-function formatTotalScoreCell(
-  assignment: RoomScoreReportAssignment,
-  studentId: string,
-  activePeriodKeys: readonly GradingPeriodKey[],
-): FormattedScoreCell {
-  const maxSum = activePeriodKeys.reduce(
-    (sum, pk) => sum + (assignment.maxScores[pk] ?? 0),
-    0,
-  );
-  if (maxSum <= 0) {
-    return { text: '-', isBelowHalf: false };
-  }
-  const studentScores = assignment.scoresByStudentId[studentId] ?? {};
-  const { total } = sumVisibleScores(studentScores, activePeriodKeys);
-  if (total === null) {
-    return { text: `- / ${maxSum}`, isBelowHalf: false };
-  }
-  const enteredMaxSum = activePeriodKeys.reduce((sum, pk) => {
-    const val = studentScores[pk];
-    return val !== null && val !== undefined
-      ? sum + (assignment.maxScores[pk] ?? 0)
-      : sum;
-  }, 0);
-  return {
-    text: `${total} / ${maxSum}`,
-    isBelowHalf: enteredMaxSum > 0 && total < enteredMaxSum / 2,
-  };
 }
 
 export function StudentScoreReportPanel({
@@ -181,10 +48,6 @@ export function StudentScoreReportPanel({
   >([]);
   const [showElectronicSignatures, setShowElectronicSignatures] =
     useState(true);
-  const [advisor1TeacherId, setAdvisor1TeacherId] = useState('');
-  const [advisor1, setAdvisor1] = useState('');
-  const [advisor2TeacherId, setAdvisor2TeacherId] = useState('');
-  const [advisor2, setAdvisor2] = useState('');
 
   const signaturesQuery = useCachedQuery(api, 'getSignatureDirectory', [token], {
     silent: true,
@@ -198,9 +61,10 @@ export function StudentScoreReportPanel({
       return;
     }
     setSelectedRoomKey((prev) =>
-      prev && list.some((r) => `${r.gradeLevel}::${r.room}` === prev)
+      prev &&
+      list.some((r) => formatRoomKey(r.gradeLevel, r.room) === prev)
         ? prev
-        : `${list[0]!.gradeLevel}::${list[0]!.room}`,
+        : formatRoomKey(list[0]!.gradeLevel, list[0]!.room),
     );
   };
 
@@ -269,28 +133,18 @@ export function StudentScoreReportPanel({
   const refreshing = roomsQuery.refreshing || reportQuery.refreshing;
   const errorMessage = reportQuery.error ?? roomsQuery.error ?? termsError;
 
-  useEffect(() => {
-    const stored = loadStoredAdvisors(selectedTermId, selectedRoomKey);
-    setAdvisor1TeacherId(stored.advisor1TeacherId);
-    setAdvisor1(stored.advisor1);
-    setAdvisor2TeacherId(stored.advisor2TeacherId);
-    setAdvisor2(stored.advisor2);
-  }, [selectedTermId, selectedRoomKey]);
+  const activeTeacherOptions = useMemo(
+    () =>
+      (signatureDir?.teachers ?? []).filter((t) => t.status === 'active'),
+    [signatureDir],
+  );
 
-  const persistAdvisors = (patch: Partial<StoredAdvisors>) => {
-    const next: StoredAdvisors = {
-      advisor1TeacherId,
-      advisor1,
-      advisor2TeacherId,
-      advisor2,
-      ...patch,
-    };
-    setAdvisor1TeacherId(next.advisor1TeacherId);
-    setAdvisor1(next.advisor1);
-    setAdvisor2TeacherId(next.advisor2TeacherId);
-    setAdvisor2(next.advisor2);
-    saveStoredAdvisors(selectedTermId, selectedRoomKey, next);
-  };
+  const { advisor1, advisor2, updateAdvisors } = useRoomAdvisors(
+    selectedTermId,
+    selectedRoomKey,
+    activeTeacherOptions,
+    showElectronicSignatures,
+  );
 
   const handleManualRefresh = async () => {
     await Promise.all([reloadTerms(), signaturesQuery.reload()]);
@@ -340,44 +194,31 @@ export function StudentScoreReportPanel({
       targetStudents.length > 0,
   );
 
-  const activeTeacherOptions = useMemo(
-    () =>
-      (signatureDir?.teachers ?? []).filter((t) => t.status === 'active'),
-    [signatureDir],
-  );
-  const selectedAdvisor1Teacher = activeTeacherOptions.find(
-    (t) => t.teacherId === advisor1TeacherId,
-  );
-  const selectedAdvisor2Teacher = activeTeacherOptions.find(
-    (t) => t.teacherId === advisor2TeacherId,
-  );
-
-  const printDateText = new Date().toLocaleDateString('th-TH', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  });
-  const directorDisplayName =
-    schoolProfile.directorName.trim() || BLANK_SIGNATURE_LINE;
-  const directorDisplayTitle =
-    schoolProfile.directorTitle.trim() || DEFAULT_DIRECTOR_TITLE;
-  const advisor1Display =
-    selectedAdvisor1Teacher?.fullName.trim() ||
-    advisor1.trim() ||
-    BLANK_SIGNATURE_LINE;
-  const advisor2Display =
-    selectedAdvisor2Teacher?.fullName.trim() ||
-    advisor2.trim() ||
-    BLANK_SIGNATURE_LINE;
-  const advisor1Signature = showElectronicSignatures
-    ? (selectedAdvisor1Teacher?.signatureDataUrl ?? null)
-    : null;
-  const advisor2Signature = showElectronicSignatures
-    ? (selectedAdvisor2Teacher?.signatureDataUrl ?? null)
-    : null;
-  const directorSignature = showElectronicSignatures
-    ? (signatureDir?.directorSignatureDataUrl ?? null)
-    : null;
+  const printDateText = formatThaiPrintDate();
+  const signatureSlots: SignatureSlotDisplay[] = [
+    {
+      displayName: advisor1.displayName,
+      roleLabel: 'ครูที่ปรึกษา',
+      signatureDataUrl: advisor1.signatureDataUrl,
+    },
+    {
+      displayName: advisor2.displayName,
+      roleLabel: 'ครูที่ปรึกษา',
+      signatureDataUrl: advisor2.signatureDataUrl,
+    },
+    {
+      displayName: schoolProfile.directorName.trim() || BLANK_SIGNATURE_LINE,
+      roleLabel: schoolProfile.directorTitle.trim() || DEFAULT_DIRECTOR_TITLE,
+      signatureDataUrl: showElectronicSignatures
+        ? (signatureDir?.directorSignatureDataUrl ?? null)
+        : null,
+    },
+    {
+      displayName: BLANK_SIGNATURE_LINE,
+      roleLabel: 'ผู้ปกครองนักเรียน',
+      dateLine: 'วันที่รับทราบ ........ / ........ / ........',
+    },
+  ];
 
   return (
     <div className="stack">
@@ -448,7 +289,7 @@ export function StudentScoreReportPanel({
                 <option value="">-- ยังไม่มีห้องเรียนในภาคเรียนนี้ --</option>
               ) : (
                 rooms.map((r) => {
-                  const key = `${r.gradeLevel}::${r.room}`;
+                  const key = formatRoomKey(r.gradeLevel, r.room);
                   return (
                     <option key={key} value={key}>
                       {r.gradeLevel}/{r.room} ({r.activeStudentCount} คน)
@@ -479,79 +320,32 @@ export function StudentScoreReportPanel({
         </div>
 
         <div className="grid-form" style={{ marginTop: '0.75rem' }}>
-          <div className="stack" style={{ gap: '0.4rem' }}>
-            <label className="field">
-              <span>เลือกครูที่ปรึกษา (คนที่ 1)</span>
-              <select
-                value={advisor1TeacherId}
-                onChange={(e) =>
-                  persistAdvisors({ advisor1TeacherId: e.target.value })
-                }
-              >
-                <option value="">-- พิมพ์ชื่อเอง / เว้นว่าง --</option>
-                {activeTeacherOptions.map((t) => (
-                  <option key={t.teacherId} value={t.teacherId}>
-                    {t.fullName}
-                    {t.signatureDataUrl ? ' (มีลายเซ็น)' : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {advisor1TeacherId ? (
-              !selectedAdvisor1Teacher?.signatureDataUrl && (
-                <p className="subtitle" style={{ margin: 0, fontSize: '0.84rem' }}>
-                  ครูท่านนี้ยังไม่ได้ตั้งค่าลายเซ็นอิเล็กทรอนิกส์ (ระบบจะเว้นว่างไว้เซ็นมือ)
-                </p>
-              )
-            ) : (
-              <label className="field">
-                <span>ชื่อครูที่ปรึกษา (คนที่ 1)</span>
-                <input
-                  type="text"
-                  placeholder="เว้นว่างได้หากต้องการเขียนมือ"
-                  value={advisor1}
-                  onChange={(e) => persistAdvisors({ advisor1: e.target.value })}
-                />
-              </label>
-            )}
-          </div>
-
-          <div className="stack" style={{ gap: '0.4rem' }}>
-            <label className="field">
-              <span>เลือกครูที่ปรึกษา (คนที่ 2)</span>
-              <select
-                value={advisor2TeacherId}
-                onChange={(e) =>
-                  persistAdvisors({ advisor2TeacherId: e.target.value })
-                }
-              >
-                <option value="">-- พิมพ์ชื่อเอง / เว้นว่าง --</option>
-                {activeTeacherOptions.map((t) => (
-                  <option key={t.teacherId} value={t.teacherId}>
-                    {t.fullName}
-                    {t.signatureDataUrl ? ' (มีลายเซ็น)' : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {advisor2TeacherId ? (
-              !selectedAdvisor2Teacher?.signatureDataUrl && (
-                <p className="subtitle" style={{ margin: 0, fontSize: '0.84rem' }}>
-                  ครูท่านนี้ยังไม่ได้ตั้งค่าลายเซ็นอิเล็กทรอนิกส์ (ระบบจะเว้นว่างไว้เซ็นมือ)
-                </p>
-              )
-            ) : (
-              <label className="field">
-                <span>ชื่อครูที่ปรึกษา (คนที่ 2)</span>
-                <input
-                  type="text"
-                  placeholder="เว้นว่างได้หากต้องการเขียนมือ"
-                  value={advisor2}
-                  onChange={(e) => persistAdvisors({ advisor2: e.target.value })}
-                />
-              </label>
-            )}
-          </div>
+          <AdvisorPickerField
+            slotLabel="คนที่ 1"
+            teacherId={advisor1.teacherId}
+            manualName={advisor1.manualName}
+            hasMissingSignatureWarning={advisor1.hasMissingSignatureWarning}
+            activeTeachers={activeTeacherOptions}
+            onTeacherIdChange={(advisor1TeacherId) =>
+              updateAdvisors({ advisor1TeacherId })
+            }
+            onManualNameChange={(advisor1Name) =>
+              updateAdvisors({ advisor1: advisor1Name })
+            }
+          />
+          <AdvisorPickerField
+            slotLabel="คนที่ 2"
+            teacherId={advisor2.teacherId}
+            manualName={advisor2.manualName}
+            hasMissingSignatureWarning={advisor2.hasMissingSignatureWarning}
+            activeTeachers={activeTeacherOptions}
+            onTeacherIdChange={(advisor2TeacherId) =>
+              updateAdvisors({ advisor2TeacherId })
+            }
+            onManualNameChange={(advisor2Name) =>
+              updateAdvisors({ advisor2: advisor2Name })
+            }
+          />
         </div>
 
         <div
@@ -576,22 +370,12 @@ export function StudentScoreReportPanel({
         </div>
 
         {report && visiblePeriodKeys.length > 0 && (
-          <div
-            className="row-actions"
-            style={{ flexWrap: 'wrap', marginTop: '0.75rem' }}
-          >
-            <span>เลือกช่วงคะแนนที่แสดง:</span>
-            {visiblePeriodKeys.map((pk) => (
-              <label key={pk} className="checkbox-field">
-                <input
-                  type="checkbox"
-                  checked={selectedPeriodKeys.includes(pk)}
-                  onChange={() => togglePeriod(pk)}
-                />
-                <span>{GRADING_PERIOD_LABELS[pk]}</span>
-              </label>
-            ))}
-          </div>
+          <PeriodFilterBar
+            visiblePeriodKeys={visiblePeriodKeys}
+            selectedPeriodKeys={selectedPeriodKeys}
+            onTogglePeriod={togglePeriod}
+            style={{ marginTop: '0.75rem' }}
+          />
         )}
 
         {unsubmittedAssignments.length > 0 && (
@@ -647,166 +431,15 @@ export function StudentScoreReportPanel({
       ) : (
         <div className="student-report-pages print-area">
           {targetStudents.map((student) => (
-            <article
+            <StudentScoreReportPage
               key={student.studentId}
-              className="paper-canvas student-report-page"
-            >
-              <header className="student-report-header">
-                <SchoolBrandBlock
-                  schoolProfile={schoolProfile}
-                  containerClassName="student-report-school-banner"
-                  logoClassName="student-report-logo"
-                  nameClassName="school-name-title"
-                />
-                <h3 className="student-report-title">ใบแจ้งผลคะแนนรายบุคคล</h3>
-                <div className="student-report-meta">
-                  <div>
-                    <strong>ภาคเรียน:</strong> {report.term.displayLabel} |{' '}
-                    <strong>ระดับชั้น/ห้อง:</strong> {report.gradeLevel}/
-                    {report.room} | <strong>วันที่พิมพ์:</strong> {printDateText}
-                  </div>
-                  <div>
-                    <strong>เลขที่:</strong> {student.seatNumber} |{' '}
-                    <strong>รหัสนักเรียน:</strong> {student.studentCode} |{' '}
-                    <strong>ชื่อ-นามสกุล:</strong> {student.fullName}
-                  </div>
-                </div>
-              </header>
-
-              <table className="data-table student-report-table">
-                <thead>
-                  <tr>
-                    <th>รหัสวิชา</th>
-                    <th>ชื่อวิชา</th>
-                    <th>ครูผู้สอน</th>
-                    {activePeriodKeys.map((pk) => (
-                      <th key={pk} className="score-col">
-                        {GRADING_PERIOD_LABELS[pk]}
-                      </th>
-                    ))}
-                    <th className="score-col">รวม</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {report.assignments.map((assignment) => {
-                    const studentScores =
-                      assignment.scoresByStudentId[student.studentId] ?? {};
-                    const totalCell = formatTotalScoreCell(
-                      assignment,
-                      student.studentId,
-                      activePeriodKeys,
-                    );
-                    return (
-                      <tr key={assignment.assignmentId}>
-                        <td>{assignment.subjectCode}</td>
-                        <td>{assignment.subjectName}</td>
-                        <td>{assignment.teacherName}</td>
-                        {activePeriodKeys.map((pk) => {
-                          const cell = formatPeriodScoreCell(
-                            studentScores[pk],
-                            assignment.maxScores[pk],
-                          );
-                          return (
-                            <td
-                              key={pk}
-                              className={
-                                cell.isBelowHalf
-                                  ? 'score-col score-below-half'
-                                  : 'score-col'
-                              }
-                            >
-                              {cell.text}
-                            </td>
-                          );
-                        })}
-                        <td
-                          className={
-                            totalCell.isBelowHalf
-                              ? 'score-col score-below-half'
-                              : 'score-col'
-                          }
-                        >
-                          <strong>{totalCell.text}</strong>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-
-              <p className="student-report-note">
-                หมายเหตุ: เอกสารนี้จัดทำขึ้นเพื่อแจ้งผลการเก็บคะแนนระหว่างภาคเรียนให้แก่นักเรียนและผู้ปกครองรับทราบ ไม่ใช่เอกสารแสดงผลการเรียน (ปพ.1)
-              </p>
-
-              <section
-                className="student-report-signatures"
-                aria-label="ส่วนลงนาม"
-              >
-                <div className="signature-box">
-                  <div className="signature-line-wrap">
-                    {advisor1Signature && (
-                      <img
-                        src={advisor1Signature}
-                        alt={`ลายเซ็น ${advisor1Display}`}
-                        className="signature-stamp-img"
-                      />
-                    )}
-                    <div className="signature-line">
-                      ลงชื่อ {BLANK_SIGNATURE_LINE}
-                    </div>
-                  </div>
-                  <div className="signature-name">({advisor1Display})</div>
-                  <div className="signature-role">ครูที่ปรึกษา</div>
-                </div>
-
-                <div className="signature-box">
-                  <div className="signature-line-wrap">
-                    {advisor2Signature && (
-                      <img
-                        src={advisor2Signature}
-                        alt={`ลายเซ็น ${advisor2Display}`}
-                        className="signature-stamp-img"
-                      />
-                    )}
-                    <div className="signature-line">
-                      ลงชื่อ {BLANK_SIGNATURE_LINE}
-                    </div>
-                  </div>
-                  <div className="signature-name">({advisor2Display})</div>
-                  <div className="signature-role">ครูที่ปรึกษา</div>
-                </div>
-
-                <div className="signature-box">
-                  <div className="signature-line-wrap">
-                    {directorSignature && (
-                      <img
-                        src={directorSignature}
-                        alt={`ลายเซ็น ${directorDisplayName}`}
-                        className="signature-stamp-img"
-                      />
-                    )}
-                    <div className="signature-line">
-                      ลงชื่อ {BLANK_SIGNATURE_LINE}
-                    </div>
-                  </div>
-                  <div className="signature-name">({directorDisplayName})</div>
-                  <div className="signature-role">{directorDisplayTitle}</div>
-                </div>
-
-                <div className="signature-box">
-                  <div className="signature-line-wrap">
-                    <div className="signature-line">
-                      ลงชื่อ {BLANK_SIGNATURE_LINE}
-                    </div>
-                  </div>
-                  <div className="signature-name">({BLANK_SIGNATURE_LINE})</div>
-                  <div className="signature-role">ผู้ปกครองนักเรียน</div>
-                  <div className="signature-date">
-                    วันที่รับทราบ ........ / ........ / ........
-                  </div>
-                </div>
-              </section>
-            </article>
+              report={report}
+              student={student}
+              activePeriodKeys={activePeriodKeys}
+              schoolProfile={schoolProfile}
+              printDateText={printDateText}
+              signatureSlots={signatureSlots}
+            />
           ))}
         </div>
       )}

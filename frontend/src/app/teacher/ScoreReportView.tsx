@@ -6,8 +6,13 @@ import {
   type GradingPeriodKey,
   type SchoolProfile,
 } from '@shared/index.js';
-import { sumVisibleScores } from '../../utils/scoreSummary.js';
+import {
+  formatSimpleScore,
+  formatThaiPrintDate,
+  sumVisibleScores,
+} from '../../utils/scoreSummary.js';
 import { LoadingCard, RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
+import { PeriodFilterBar } from '../reports/ReportControls.js';
 import { StudentScoreReportPanel } from '../reports/StudentScoreReportPanel.js';
 import { SchoolBrandBlock, SchoolLogoImg } from '../SchoolBrandHeader.js';
 import { useAcademicTerms } from '../useAcademicTerms.js';
@@ -25,10 +30,6 @@ interface ScoreReportViewProps {
 }
 
 type ReportMode = 'class' | 'slips';
-
-function formatReportScore(value: number | null | undefined): string {
-  return value === null || value === undefined ? '-' : String(value);
-}
 
 export function ScoreReportView({
   api,
@@ -192,11 +193,7 @@ function SubjectScoreReportPanel({
   );
   const activeKeys = activeColumns.map((c) => c.periodKey);
   const selectedMaxSum = activeColumns.reduce((sum, p) => sum + p.maxScore, 0);
-  const printDateText = new Date().toLocaleDateString('th-TH', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  });
+  const printDateText = formatThaiPrintDate();
 
   return (
     <div className="stack">
@@ -274,19 +271,11 @@ function SubjectScoreReportPanel({
               </button>
             </div>
 
-            <div className="row-actions" style={{ flexWrap: 'wrap' }}>
-              <span>เลือกช่วงคะแนนที่แสดง:</span>
-              {visiblePeriods.map((p) => (
-                <label key={p.periodKey} className="checkbox-field">
-                  <input
-                    type="checkbox"
-                    checked={selectedPeriodKeys.includes(p.periodKey)}
-                    onChange={() => togglePeriod(p.periodKey)}
-                  />
-                  <span>{GRADING_PERIOD_LABELS[p.periodKey]}</span>
-                </label>
-              ))}
-            </div>
+            <PeriodFilterBar
+              visiblePeriodKeys={visiblePeriods.map((p) => p.periodKey)}
+              selectedPeriodKeys={selectedPeriodKeys}
+              onTogglePeriod={togglePeriod}
+            />
           </div>
         )}
       </section>
@@ -345,7 +334,7 @@ function SubjectScoreReportPanel({
                     <td>{student.fullName}</td>
                     {activeColumns.map((col) => (
                       <td key={col.periodKey}>
-                        {formatReportScore(student.scores[col.periodKey])}
+                        {formatSimpleScore(student.scores[col.periodKey])}
                       </td>
                     ))}
                     <td>{total ?? '-'}</td>
@@ -397,7 +386,7 @@ function SubjectScoreReportPanel({
                       <tr key={col.periodKey}>
                         <td>{GRADING_PERIOD_LABELS[col.periodKey]}</td>
                         <td>{col.maxScore}</td>
-                        <td>{formatReportScore(student.scores[col.periodKey])}</td>
+                        <td>{formatSimpleScore(student.scores[col.periodKey])}</td>
                       </tr>
                     ))}
                     <tr>
