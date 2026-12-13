@@ -13,6 +13,7 @@ export function showLoading(title = 'กำลังดำเนินการ.
     allowOutsideClick: false,
     allowEscapeKey: false,
     showConfirmButton: false,
+    returnFocus: false,
     customClass: {
       popup: 'swal-purple-popup',
     },
@@ -84,6 +85,7 @@ export async function showErrorModal(
     text: message,
     confirmButtonText: 'ตกลง',
     confirmButtonColor: PURPLE_PRIMARY,
+    returnFocus: false,
     customClass: {
       popup: 'swal-purple-popup',
     },
@@ -105,6 +107,7 @@ export async function confirmDialog(
     cancelButtonText: 'ยกเลิก',
     confirmButtonColor: PURPLE_PRIMARY,
     cancelButtonColor: NEUTRAL_CANCEL,
+    returnFocus: false,
     customClass: {
       popup: 'swal-purple-popup',
     },
