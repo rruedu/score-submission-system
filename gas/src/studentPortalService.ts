@@ -13,40 +13,18 @@ import type { ServiceContext } from './context.js';
 import type { SheetRow } from './sheetStore.js';
 import { requireActiveStudentSession } from './studentAuthService.js';
 import {
-  compareAssignmentRows,
-  indexPeriodControlsByTerm,
-  parseMaxScores,
-  parseScoreCell,
-  parseStudentReleased,
-  parseSubmissionStatuses,
-} from './termSnapshot.js';
+  getCachedRoomScoreSnapshot,
+  getCachedStudentRowsByCode,
+  getCachedStudentTermsSnapshot,
+  ownRecordGet,
+} from './studentPortalCache.js';
 
-function compareTermRows(a: SheetRow, b: SheetRow): number {
-  const aActive = a.is_active === 'true';
-  const bActive = b.is_active === 'true';
-  if (aActive !== bActive) {
-    return aActive ? -1 : 1;
-  }
-  return (
-    (b.academic_year ?? '').localeCompare(a.academic_year ?? '', 'en', {
-      numeric: true,
-    }) ||
-    (b.term_number ?? '').localeCompare(a.term_number ?? '', 'en', {
-      numeric: true,
-    }) ||
-    (b.display_label ?? '').localeCompare(a.display_label ?? '', 'th', {
-      numeric: true,
-    })
-  );
-}
-
-function toStudentTermOption(row: SheetRow): StudentTermOption {
-  return {
-    termId: row.term_id ?? '',
-    displayLabel: row.display_label ?? '',
-    isActive: row.is_active === 'true',
-  };
-}
+const PERIOD_INDEX_BY_KEY: Record<GradingPeriodKey, 0 | 1 | 2 | 3> = {
+  pre_midterm: 0,
+  midterm: 1,
+  post_midterm: 2,
+  final: 3,
+};
 
 function toStudentPortalProfile(row: SheetRow): StudentPortalProfile {
   const parsedSeat = Number(row.seat_number ?? '0');
@@ -65,39 +43,44 @@ export function createStudentPortalService(ctx: ServiceContext) {
       const activeStudent = requireActiveStudentSession(ctx, input.token);
 
       const studentRowByTermId = new Map<string, SheetRow>();
-      for (const row of ctx.store.getRows('Students')) {
-        if ((row.student_code ?? '').trim() !== activeStudent.studentCode) {
-          continue;
-        }
+      for (const row of getCachedStudentRowsByCode(
+        ctx,
+        activeStudent.studentCode,
+      )) {
         const termId = row.term_id ?? '';
         if (termId) {
           studentRowByTermId.set(termId, row);
         }
       }
 
-      const matchingTermRows = ctx.store
-        .getRows('Terms')
-        .filter((row) => Boolean(row.term_id && studentRowByTermId.has(row.term_id)))
-        .sort(compareTermRows);
-
-      const availableTerms = matchingTermRows.map(toStudentTermOption);
-      const termById = new Map(
-        availableTerms.map((term) => [term.termId, term]),
+      const termsSnapshot = getCachedStudentTermsSnapshot(ctx);
+      const matchingTerms = termsSnapshot.terms.filter((term) =>
+        studentRowByTermId.has(term.termId),
+      );
+      const availableTerms: StudentTermOption[] = matchingTerms.map((term) => ({
+        termId: term.termId,
+        displayLabel: term.displayLabel,
+        isActive: term.isActive,
+      }));
+      const termEntryById = new Map(
+        matchingTerms.map((term) => [term.termId, term]),
       );
 
       const requestedTermId = input.termId?.trim() || activeStudent.termId;
-      const selectedTerm = termById.get(requestedTermId);
+      const selectedTermEntry = termEntryById.get(requestedTermId);
       const selectedStudentRow = studentRowByTermId.get(requestedTermId);
-      if (!selectedTerm || !selectedStudentRow) {
+      if (!selectedTermEntry || !selectedStudentRow) {
         throw new ApiError('NOT_FOUND', 'ไม่พบข้อมูลภาคเรียนของนักเรียน');
       }
 
+      const selectedTerm: StudentTermOption = {
+        termId: selectedTermEntry.termId,
+        displayLabel: selectedTermEntry.displayLabel,
+        isActive: selectedTermEntry.isActive,
+      };
       const student = toStudentPortalProfile(selectedStudentRow);
-      const controlsByKey = indexPeriodControlsByTerm(
-        ctx.store.getRows('PeriodControls'),
-      ).get(selectedTerm.termId);
       const releasedPeriodKeys = GRADING_PERIOD_ORDER.filter((periodKey) =>
-        parseStudentReleased(controlsByKey?.get(periodKey)?.student_released),
+        selectedTermEntry.releasedPeriodKeys.includes(periodKey),
       );
 
       if (releasedPeriodKeys.length === 0) {
@@ -110,46 +93,24 @@ export function createStudentPortalService(ctx: ServiceContext) {
         };
       }
 
-      const matchingAssignments = ctx.store
-        .getRows('TeachingAssignments')
-        .filter(
-          (row) =>
-            row.term_id === selectedTerm.termId &&
-            row.grade_level === student.gradeLevel &&
-            row.room === student.room,
-        )
-        .sort(compareAssignmentRows);
-
-      const teacherNameById = new Map<string, string>();
-      for (const teacherRow of ctx.store.getRows('Users')) {
-        teacherNameById.set(
-          teacherRow.user_id ?? '',
-          teacherRow.full_name ?? '',
-        );
-      }
-
-      const assignmentIds = new Set(
-        matchingAssignments.map((row) => row.assignment_id ?? ''),
+      const roomSnapshot = getCachedRoomScoreSnapshot(
+        ctx,
+        selectedTerm.termId,
+        student.gradeLevel,
+        student.room,
       );
       const studentId = selectedStudentRow.student_id ?? '';
-      const scoreByAssignmentId = new Map<string, SheetRow>();
-      for (const scoreRow of ctx.store.getRows('Scores')) {
-        const assignmentId = scoreRow.assignment_id ?? '';
-        if (
-          scoreRow.student_id === studentId &&
-          assignmentIds.has(assignmentId)
-        ) {
-          scoreByAssignmentId.set(assignmentId, scoreRow);
-        }
-      }
+      const studentScoresByAssignment = ownRecordGet(
+        roomSnapshot.scoresByStudentId,
+        studentId,
+      );
 
-      const assignments: StudentPortalAssignmentRow[] = matchingAssignments.map(
-        (assignmentRow) => {
-          const assignmentId = assignmentRow.assignment_id ?? '';
-          const maxScores = parseMaxScores(assignmentRow);
-          const submissionStatuses = parseSubmissionStatuses(assignmentRow);
-          const scoreRow = scoreByAssignmentId.get(assignmentId);
-
+      const assignments: StudentPortalAssignmentRow[] =
+        roomSnapshot.assignments.map((assignment) => {
+          const scoreTuple = ownRecordGet(
+            studentScoresByAssignment,
+            assignment.assignmentId,
+          );
           const periods: Partial<
             Record<GradingPeriodKey, StudentPeriodScoreCell>
           > = {};
@@ -159,10 +120,11 @@ export function createStudentPortalService(ctx: ServiceContext) {
           let hasBelowHalf = false;
 
           for (const periodKey of releasedPeriodKeys) {
-            const maxScore = maxScores[periodKey];
+            const idx = PERIOD_INDEX_BY_KEY[periodKey];
+            const maxScore = assignment.maxScores[idx];
             releasedMaxTotal += maxScore;
 
-            if (submissionStatuses[periodKey] !== 'submitted') {
+            if (assignment.submissionStatuses[idx] !== 'submitted') {
               periods[periodKey] = {
                 status: 'pending',
                 maxScore,
@@ -170,7 +132,7 @@ export function createStudentPortalService(ctx: ServiceContext) {
               continue;
             }
 
-            const value = parseScoreCell(scoreRow?.[periodKey]);
+            const value = scoreTuple ? scoreTuple[idx] : null;
             const isBelowHalf =
               value !== null && maxScore > 0 && value < maxScore / 2;
             if (value !== null) {
@@ -189,11 +151,10 @@ export function createStudentPortalService(ctx: ServiceContext) {
           }
 
           return {
-            assignmentId,
-            subjectCode: assignmentRow.subject_code ?? '',
-            subjectName: assignmentRow.subject_name ?? '',
-            teacherName:
-              teacherNameById.get(assignmentRow.teacher_id ?? '') ?? '',
+            assignmentId: assignment.assignmentId,
+            subjectCode: assignment.subjectCode,
+            subjectName: assignment.subjectName,
+            teacherName: assignment.teacherName,
             periods,
             releasedEarnedTotal: hasNumericSubmitted
               ? Number(earnedSum.toFixed(2))
@@ -201,8 +162,7 @@ export function createStudentPortalService(ctx: ServiceContext) {
             releasedMaxTotal,
             hasBelowHalf,
           };
-        },
-      );
+        });
 
       return {
         selectedTerm,

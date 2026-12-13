@@ -17,6 +17,7 @@ import {
   type ServiceContext,
 } from './context.js';
 import type { SheetRow } from './sheetStore.js';
+import { invalidateStudentRosterCache } from './studentPortalCache.js';
 import {
   getTermRowOrThrow,
   loadTermSnapshot,
@@ -93,10 +94,12 @@ export function createStudentRosterService(ctx: ServiceContext) {
 
         if (input.studentId) {
           let updatedRow: SheetRow | null = null;
+          let previousStudentCode = '';
           ctx.store.updateRows(
             'Students',
             (row) => row.student_id === input.studentId,
             (row) => {
+              previousStudentCode = (row.student_code ?? '').trim();
               updatedRow = {
                 ...row,
                 term_id: input.termId,
@@ -115,6 +118,8 @@ export function createStudentRosterService(ctx: ServiceContext) {
           if (!updatedRow) {
             throw new ApiError('NOT_FOUND', 'ไม่พบข้อมูลนักเรียนที่ต้องการแก้ไข');
           }
+
+          invalidateStudentRosterCache(ctx, [previousStudentCode, studentCode]);
 
           appendAuditLog(
             ctx,
@@ -141,6 +146,7 @@ export function createStudentRosterService(ctx: ServiceContext) {
           updated_at: nowIso,
         };
         ctx.store.appendRows('Students', [newRow]);
+        invalidateStudentRosterCache(ctx, studentCode);
 
         appendAuditLog(
           ctx,
@@ -211,6 +217,10 @@ export function createStudentRosterService(ctx: ServiceContext) {
         }
 
         ctx.store.appendRows('Students', rowsToInsert);
+        invalidateStudentRosterCache(
+          ctx,
+          rowsToInsert.map((row) => row.student_code ?? ''),
+        );
         appendAuditLog(
           ctx,
           adminRow.user_id ?? '',
@@ -274,6 +284,10 @@ export function createStudentRosterService(ctx: ServiceContext) {
 
         if (rowsToInsert.length > 0) {
           ctx.store.appendRows('Students', rowsToInsert);
+          invalidateStudentRosterCache(
+            ctx,
+            rowsToInsert.map((row) => row.student_code ?? ''),
+          );
         }
 
         appendAuditLog(

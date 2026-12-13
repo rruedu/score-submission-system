@@ -20,6 +20,7 @@ import {
   SHEET_HEADERS,
   type SheetRow,
 } from './sheetStore.js';
+import { invalidateStudentTermsCache } from './studentPortalCache.js';
 import {
   buildTermDto,
   buildTermDtoFromControlMap,
@@ -147,6 +148,7 @@ export function createTermPeriodService(ctx: ServiceContext) {
           }),
         );
         ctx.store.appendRows('PeriodControls', controlRows);
+        invalidateStudentTermsCache(ctx);
 
         appendAuditLog(
           ctx,
@@ -175,6 +177,7 @@ export function createTermPeriodService(ctx: ServiceContext) {
             is_active: row.term_id === input.termId ? 'true' : 'false',
           }),
         );
+        invalidateStudentTermsCache(ctx);
 
         appendAuditLog(
           ctx,
@@ -247,6 +250,7 @@ export function createTermPeriodService(ctx: ServiceContext) {
         upsertPeriodControl(ctx, input.termId, input.periodKey, nowIso, {
           studentReleased: input.released,
         });
+        invalidateStudentTermsCache(ctx);
 
         appendAuditLog(
           ctx,

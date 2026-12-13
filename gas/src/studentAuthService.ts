@@ -18,6 +18,12 @@ import {
 } from './context.js';
 import type { SheetRow } from './sheetStore.js';
 import {
+  getCachedStudentAccountByCode,
+  getCachedStudentRowsByCode,
+  getCachedStudentTermsSnapshot,
+  invalidateStudentAccountCache,
+} from './studentPortalCache.js';
+import {
   computeCredentialVersion,
   parseAndVerifyStudentToken,
   signStudentToken,
@@ -55,15 +61,46 @@ function verifyStoredPassword(
   return timingSafeEqualStrings(expectedHash, accountRow?.password_hash ?? '');
 }
 
-function findActiveTermRow(ctx: ServiceContext): SheetRow | undefined {
-  return ctx.store.getRows('Terms').find((row) => row.is_active === 'true');
+interface ActiveTermRef {
+  termId: string;
+  displayLabel: string;
+}
+
+function findActiveTermFromStore(ctx: ServiceContext): ActiveTermRef | undefined {
+  const row = ctx.store.getRows('Terms').find((item) => item.is_active === 'true');
+  if (!row || !row.term_id) {
+    return undefined;
+  }
+  return {
+    termId: row.term_id,
+    displayLabel: row.display_label ?? '',
+  };
+}
+
+function findActiveTerm(
+  ctx: ServiceContext,
+  bypassCache = false,
+): ActiveTermRef | undefined {
+  if (bypassCache) {
+    return findActiveTermFromStore(ctx);
+  }
+  const snapshot = getCachedStudentTermsSnapshot(ctx);
+  const active = snapshot.terms.find((term) => term.isActive);
+  if (!active) {
+    return undefined;
+  }
+  return {
+    termId: active.termId,
+    displayLabel: active.displayLabel,
+  };
 }
 
 function resolveActiveStudentInCurrentTerm(
   ctx: ServiceContext,
   studentCode: string,
-): { activeTerm: SheetRow; studentRow: SheetRow } {
-  const activeTerm = findActiveTermRow(ctx);
+  bypassCache = false,
+): { activeTerm: ActiveTermRef; studentRow: SheetRow } {
+  const activeTerm = findActiveTerm(ctx, bypassCache);
   if (!activeTerm) {
     throw new ApiError(
       'ACCOUNT_DISABLED',
@@ -71,12 +108,14 @@ function resolveActiveStudentInCurrentTerm(
     );
   }
 
-  const allMatching = ctx.store
-    .getRows('Students')
-    .filter((row) => (row.student_code ?? '').trim() === studentCode);
+  const allMatching = bypassCache
+    ? ctx.store
+        .getRows('Students')
+        .filter((row) => (row.student_code ?? '').trim() === studentCode)
+    : getCachedStudentRowsByCode(ctx, studentCode);
 
   const inActiveTerm = allMatching.find(
-    (row) => row.term_id === activeTerm.term_id,
+    (row) => row.term_id === activeTerm.termId,
   );
   if (inActiveTerm) {
     if (inActiveTerm.status !== 'active') {
@@ -101,7 +140,11 @@ function resolveActiveStudentInCurrentTerm(
 function findStudentAccountRow(
   ctx: ServiceContext,
   studentCode: string,
+  bypassCache = false,
 ): SheetRow | undefined {
+  if (!bypassCache) {
+    return getCachedStudentAccountByCode(ctx, studentCode);
+  }
   return ctx.store
     .getRowsOrEmpty('StudentAccounts')
     .find((row) => (row.student_code ?? '').trim() === studentCode);
@@ -109,7 +152,7 @@ function findStudentAccountRow(
 
 function toAuthenticatedStudent(
   studentRow: SheetRow,
-  activeTerm: SheetRow,
+  activeTerm: ActiveTermRef,
   scope: StudentSessionScope,
 ): AuthenticatedStudent {
   const parsedSeat = Number(studentRow.seat_number ?? '0');
@@ -119,8 +162,8 @@ function toAuthenticatedStudent(
     gradeLevel: studentRow.grade_level ?? '',
     room: studentRow.room ?? '',
     seatNumber: Number.isFinite(parsedSeat) ? parsedSeat : 0,
-    termId: activeTerm.term_id ?? '',
-    termDisplayLabel: activeTerm.display_label ?? '',
+    termId: activeTerm.termId,
+    termDisplayLabel: activeTerm.displayLabel,
     scope,
   };
 }
@@ -193,18 +236,20 @@ function recordFailedLoginAttempt(
 function verifyStudentSession(
   ctx: ServiceContext,
   token: string,
+  bypassCache = false,
 ): {
   student: AuthenticatedStudent;
   accountRow: SheetRow | undefined;
-  activeTerm: SheetRow;
+  activeTerm: ActiveTermRef;
   studentRow: SheetRow;
 } {
   const claims = parseAndVerifyStudentToken(ctx, token);
   const { activeTerm, studentRow } = resolveActiveStudentInCurrentTerm(
     ctx,
     claims.sub,
+    bypassCache,
   );
-  const accountRow = findStudentAccountRow(ctx, claims.sub);
+  const accountRow = findStudentAccountRow(ctx, claims.sub, bypassCache);
   const expectedCv = computeCredentialVersion(ctx.crypto, accountRow);
   if (!timingSafeEqualStrings(claims.cv, expectedCv)) {
     throw new ApiError(
@@ -329,7 +374,7 @@ export function createStudentAuthService(ctx: ServiceContext) {
       parseAndVerifyStudentToken(ctx, input.token);
       return ctx.store.withLock(() => {
         const { student, accountRow, activeTerm, studentRow } =
-          verifyStudentSession(ctx, input.token);
+          verifyStudentSession(ctx, input.token, true);
         const studentCode = student.studentCode;
 
         if (student.scope === 'active') {
@@ -363,6 +408,7 @@ export function createStudentAuthService(ctx: ServiceContext) {
         ctx.store.upsertRows('StudentAccounts', ['student_code'], [
           nextAccountRow,
         ]);
+        invalidateStudentAccountCache(ctx, studentCode);
         clearStudentLoginLockout(ctx, studentCode);
 
         const { token, expiresAt } = signStudentToken(
@@ -382,8 +428,8 @@ export function createStudentAuthService(ctx: ServiceContext) {
 
     listStudentAccounts(token: string): StudentAccountListData {
       requireAuthenticatedRow(ctx, token);
-      const activeTerm = findActiveTermRow(ctx);
-      if (!activeTerm || !activeTerm.term_id) {
+      const activeTerm = findActiveTermFromStore(ctx);
+      if (!activeTerm) {
         return {
           termId: null,
           termDisplayLabel: '',
@@ -402,7 +448,7 @@ export function createStudentAuthService(ctx: ServiceContext) {
       const activeStudents = ctx.store
         .getRows('Students')
         .filter(
-          (row) => row.term_id === activeTerm.term_id && row.status === 'active',
+          (row) => row.term_id === activeTerm.termId && row.status === 'active',
         )
         .map(toStudentRecord)
         .sort(sortStudents);
@@ -423,8 +469,8 @@ export function createStudentAuthService(ctx: ServiceContext) {
       });
 
       return {
-        termId: activeTerm.term_id,
-        termDisplayLabel: activeTerm.display_label ?? '',
+        termId: activeTerm.termId,
+        termDisplayLabel: activeTerm.displayLabel,
         items,
       };
     },
@@ -438,8 +484,8 @@ export function createStudentAuthService(ctx: ServiceContext) {
 
       ctx.store.withLock(() => {
         const actorRow = requireAuthenticatedRow(ctx, input.token);
-        const activeTerm = findActiveTermRow(ctx);
-        if (!activeTerm || !activeTerm.term_id) {
+        const activeTerm = findActiveTermFromStore(ctx);
+        if (!activeTerm) {
           throw new ApiError('NOT_FOUND', 'ยังไม่มีภาคเรียนปัจจุบันที่เปิดใช้งาน');
         }
 
@@ -447,7 +493,7 @@ export function createStudentAuthService(ctx: ServiceContext) {
           .getRows('Students')
           .find(
             (row) =>
-              row.term_id === activeTerm.term_id &&
+              row.term_id === activeTerm.termId &&
               (row.student_code ?? '').trim() === studentCode &&
               row.status === 'active',
           );
@@ -471,6 +517,7 @@ export function createStudentAuthService(ctx: ServiceContext) {
           },
         ]);
 
+        invalidateStudentAccountCache(ctx, studentCode);
         clearStudentLoginLockout(ctx, studentCode);
 
         appendAuditLog(

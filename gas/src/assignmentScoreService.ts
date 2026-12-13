@@ -22,6 +22,7 @@ import {
   type ServiceContext,
 } from './context.js';
 import type { SheetRow } from './sheetStore.js';
+import { invalidateStudentRoomScoresCache } from './studentPortalCache.js';
 import {
   loadTermSnapshot,
   parseMaxScores,
@@ -197,6 +198,9 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
       );
 
       ctx.store.appendRows('TeachingAssignments', rowsToInsert);
+      for (const { gradeLevel, room } of normalizedRooms) {
+        invalidateStudentRoomScoresCache(ctx, input.termId, gradeLevel, room);
+      }
       appendAuditLog(
         ctx,
         teacherId,
@@ -362,6 +366,12 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
             return updatedRow;
           },
         );
+        invalidateStudentRoomScoresCache(
+          ctx,
+          assignmentRow.term_id ?? '',
+          assignmentRow.grade_level ?? '',
+          assignmentRow.room ?? '',
+        );
 
         appendAuditLog(
           ctx,
@@ -428,6 +438,12 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
         ctx.store.deleteRows(
           'TeachingAssignments',
           (row) => row.assignment_id === input.assignmentId,
+        );
+        invalidateStudentRoomScoresCache(
+          ctx,
+          assignmentRow.term_id ?? '',
+          assignmentRow.grade_level ?? '',
+          assignmentRow.room ?? '',
         );
 
         appendAuditLog(
@@ -617,6 +633,12 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
             return updatedAssignmentRow;
           },
         );
+        invalidateStudentRoomScoresCache(
+          ctx,
+          assignmentRow.term_id ?? '',
+          assignmentRow.grade_level ?? '',
+          assignmentRow.room ?? '',
+        );
 
         return snapshot.toAssignmentDetail(updatedAssignmentRow, 'teacher');
       });
@@ -705,6 +727,12 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
             };
             return updatedAssignmentRow;
           },
+        );
+        invalidateStudentRoomScoresCache(
+          ctx,
+          assignmentRow.term_id ?? '',
+          assignmentRow.grade_level ?? '',
+          assignmentRow.room ?? '',
         );
 
         appendAuditLog(

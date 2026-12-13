@@ -5,6 +5,10 @@ import {
   type AuthenticatedStudent,
   type SchoolProfile,
 } from '@shared/index.js';
+import {
+  subscribeApiRetry,
+  type RetryNotice,
+} from '../api/httpApiClient.js';
 import { ChangePasswordForm } from '../app/ChangePasswordForm.js';
 import { BrandLogoBadge } from '../app/SchoolBrandHeader.js';
 import {
@@ -37,6 +41,12 @@ export function StudentPortalApp({ api }: StudentPortalAppProps) {
     Boolean(window.localStorage.getItem(STUDENT_SESSION_TOKEN_KEY)),
   );
   const [showChangePassword, setShowChangePassword] = useState(false);
+  const [retryNotice, setRetryNotice] = useState<RetryNotice | null>(null);
+
+  useEffect(() => {
+    setRetryNotice(null);
+    return subscribeApiRetry(api, setRetryNotice);
+  }, [api]);
 
   useEffect(() => {
     let cancelled = false;
@@ -150,28 +160,49 @@ export function StudentPortalApp({ api }: StudentPortalAppProps) {
     showSuccessToast('ออกจากระบบเรียบร้อยแล้ว');
   };
 
+  const retryBanner = retryNotice ? (
+    <div
+      className="student-retry-banner no-print"
+      role="status"
+      aria-live="polite"
+    >
+      มีผู้ใช้งานพร้อมกันจำนวนมากหรือเครือข่ายขัดข้องชั่วคราว
+      ระบบกำลังลองเชื่อมต่อใหม่อัตโนมัติ (ครั้งที่ {retryNotice.attempt}/
+      {retryNotice.maxRetries}) กรุณารอสักครู่...
+    </div>
+  ) : null;
+
   if (restoring) {
     return (
-      <main className="auth-layout">
-        <p>กำลังตรวจสอบเซสชัน...</p>
-      </main>
+      <>
+        {retryBanner}
+        <main className="auth-layout">
+          <p>กำลังตรวจสอบเซสชัน...</p>
+        </main>
+      </>
     );
   }
 
   if (!session) {
     return (
-      <StudentLoginPage schoolProfile={schoolProfile} onLogin={handleLogin} />
+      <>
+        {retryBanner}
+        <StudentLoginPage schoolProfile={schoolProfile} onLogin={handleLogin} />
+      </>
     );
   }
 
   if (session.student.scope === 'must_change_password') {
     return (
-      <StudentForcePasswordChangeView
-        schoolProfile={schoolProfile}
-        student={session.student}
-        onSubmit={handleFirstPasswordChange}
-        onCancel={clearLocalSession}
-      />
+      <>
+        {retryBanner}
+        <StudentForcePasswordChangeView
+          schoolProfile={schoolProfile}
+          student={session.student}
+          onSubmit={handleFirstPasswordChange}
+          onCancel={clearLocalSession}
+        />
+      </>
     );
   }
 
@@ -179,6 +210,7 @@ export function StudentPortalApp({ api }: StudentPortalAppProps) {
 
   return (
     <div className="student-portal-shell">
+      {retryBanner}
       <header className="student-topbar no-print">
         <div className="student-topbar-brand">
           <div className="brand-logo-box bg-gradient-flow">
