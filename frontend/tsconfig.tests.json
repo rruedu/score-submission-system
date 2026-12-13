@@ -1,0 +1,14 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["vite/client", "@testing-library/jest-dom", "node"],
+    "paths": {
+      "@shared/*": ["../shared/src/*"],
+      "@gas/*": ["../gas/src/*"]
+    }
+  },
+  "include": ["tests"]
+}

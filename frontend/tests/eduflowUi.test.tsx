@@ -1,13 +1,13 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { createInMemoryApiClient } from '../src/api/inMemoryApiClient.js';
+import { createTestApiClient } from './testApiClient.js';
 import { App } from '../src/app/App.js';
 
 describe('EDU FLOW-inspired Shell, Home Overview, and Paper-Canvas Preview', () => {
   it('shows all 4 Grading Periods and camera shortcut for Admin, while hiding Hidden periods for Teacher and supporting shortcut navigation', async () => {
     const user = userEvent.setup();
-    const api = createInMemoryApiClient([
+    const api = createTestApiClient([
       {
         id: 'u-admin',
         username: 'admin',
@@ -107,7 +107,7 @@ describe('EDU FLOW-inspired Shell, Home Overview, and Paper-Canvas Preview', () 
 
   it('clears local session and still shows logout toast if backend logout request fails', async () => {
     const user = userEvent.setup();
-    const baseApi = createInMemoryApiClient([
+    const baseApi = createTestApiClient([
       {
         id: 'u-teacher',
         username: 'teacher1',

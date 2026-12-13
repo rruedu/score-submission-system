@@ -1,0 +1,199 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  ACTION_NAMES,
+  createApiClient,
+  decodeActionPayload,
+  type ActionName,
+  type ActionTransport,
+} from '@shared/index.js';
+import { createBackend } from '../src/backend.js';
+import { handleAction } from '../src/router.js';
+import { createInMemorySheetStore } from '../src/sheetStore.js';
+import { createNodeCryptoProvider, createTestClock } from './testPorts.js';
+
+describe('Shared Action Contract & GAS Router', () => {
+  it('lists all 33 canonical actions in ACTION_NAMES', () => {
+    expect(ACTION_NAMES).toHaveLength(33);
+    expect(new Set(ACTION_NAMES).size).toBe(33);
+  });
+
+  it('rejects unknown enum values instead of silently coercing them', () => {
+    expect(() =>
+      decodeActionPayload('updateTeacher', {
+        token: 'tok',
+        teacherId: 't-1',
+        fullName: 'ครูสมศรี',
+        status: 'superadmin',
+      }),
+    ).toThrow(/status/);
+
+    expect(() =>
+      decodeActionPayload('upsertStudent', {
+        token: 'tok',
+        termId: 'term-1',
+        studentCode: '69001',
+        fullName: 'กิตติ',
+        gradeLevel: 'ม.1',
+        room: '1',
+        seatNumber: 1,
+        status: 'graduated',
+      }),
+    ).toThrow(/status/);
+
+    expect(() =>
+      decodeActionPayload('setGradingPeriodStatus', {
+        token: 'tok',
+        termId: 'term-1',
+        periodKey: 'quiz',
+        status: 'open',
+      }),
+    ).toThrow(/periodKey/);
+
+    expect(() =>
+      decodeActionPayload('setGradingPeriodStatus', {
+        token: 'tok',
+        termId: 'term-1',
+        periodKey: 'midterm',
+        status: 'archived',
+      }),
+    ).toThrow(/status/);
+  });
+
+  it('validates nested maxScores, score updates, and bulk import rows strictly', () => {
+    expect(() =>
+      decodeActionPayload('createTeachingAssignment', {
+        token: 'tok',
+        termId: 'term-1',
+        gradeLevel: 'ม.1',
+        room: '1',
+        subjectCode: 'ท21101',
+        subjectName: 'ภาษาไทย',
+        maxScores: { pre_midterm: 20, midterm: 'bad', post_midterm: 30, final: 30 },
+      }),
+    ).toThrow(/maxScores/);
+
+    expect(() =>
+      decodeActionPayload('saveScoreBatch', {
+        token: 'tok',
+        assignmentId: 'a-1',
+        updates: [{ studentId: 's-1', periodKey: 'midterm', value: 'not-a-number' }],
+      }),
+    ).toThrow(/updates/);
+
+    expect(() =>
+      decodeActionPayload('bulkImportTeachers', {
+        token: 'tok',
+        rows: [{ username: 't1', fullName: 'ครูหนึ่ง', password: 'Password1!', status: 'invalid' }],
+      }),
+    ).toThrow(/rows/);
+
+    expect(() =>
+      decodeActionPayload('bulkImportStudents', {
+        token: 'tok',
+        termId: 'term-1',
+        rows: [{ studentCode: '69001', fullName: 'กิตติ', gradeLevel: 'ม.1', room: '1', seatNumber: 'abc' }],
+      }),
+    ).toThrow(/rows/);
+
+    expect(() =>
+      decodeActionPayload('updateMySignature', {
+        token: 'tok',
+        signatureDataUrl: 12345,
+      }),
+    ).toThrow(/signatureDataUrl/);
+  });
+
+  it('decodes valid complex payloads including nullable and optional fields', () => {
+    const scorePayload = decodeActionPayload('saveScoreBatch', {
+      token: 'tok',
+      assignmentId: 'a-1',
+      updates: [
+        { studentId: 's-1', periodKey: 'pre_midterm', value: 18.5 },
+        { studentId: 's-2', periodKey: 'pre_midterm', value: null },
+      ],
+    });
+    expect(scorePayload.updates).toEqual([
+      { studentId: 's-1', periodKey: 'pre_midterm', value: 18.5 },
+      { studentId: 's-2', periodKey: 'pre_midterm', value: null },
+    ]);
+
+    const profilePayload = decodeActionPayload('updateSchoolProfile', {
+      token: 'tok',
+      schoolName: 'โรงเรียนทดสอบ',
+      logoDataUrl: null,
+      directorName: 'นายสมชาย',
+    });
+    expect(profilePayload).toEqual({
+      token: 'tok',
+      schoolName: 'โรงเรียนทดสอบ',
+      logoDataUrl: null,
+      directorName: 'นายสมชาย',
+      directorTitle: undefined,
+    });
+  });
+
+  it('routes actions through handleAction and returns VALIDATION_ERROR or NOT_FOUND on invalid envelopes', () => {
+    const store = createInMemorySheetStore();
+    const backend = createBackend(store, createNodeCryptoProvider(), createTestClock());
+    backend.setupWorkbook({
+      initialAdminUsername: 'admin',
+      initialAdminPassword: 'Password123!',
+      initialAdminFullName: 'แอดมิน',
+    });
+
+    const unknownRes = handleAction(backend, { action: 'doesNotExist', payload: {} });
+    expect(unknownRes.ok).toBe(false);
+    if (!unknownRes.ok) {
+      expect(unknownRes.error.code).toBe('NOT_FOUND');
+    }
+
+    const badEnumRes = handleAction(backend, {
+      action: 'updateTeacher',
+      payload: {
+        token: 'tok',
+        teacherId: 't-1',
+        fullName: 'ครูสมศรี',
+        status: 'bogus',
+      },
+    });
+    expect(badEnumRes.ok).toBe(false);
+    if (!badEnumRes.ok) {
+      expect(badEnumRes.error.code).toBe('VALIDATION_ERROR');
+    }
+
+    const profileRes = handleAction(backend, { action: 'getSchoolProfile', payload: {} });
+    expect(profileRes.ok).toBe(true);
+  });
+
+  it('builds a plain-object ApiClient from a 1-method ActionTransport that supports spyOn and object spread', async () => {
+    const calls: Array<{ action: ActionName; payload: unknown }> = [];
+    const transport: ActionTransport = {
+      async invoke(action, payload) {
+        calls.push({ action, payload });
+        return null as never;
+      },
+    };
+
+    const api = createApiClient(transport);
+    const spy = vi.spyOn(api, 'listTerms');
+    await api.listTerms('tok-1');
+    await api.listTeachingAssignments('tok-1', 'term-1');
+    await api.getSchoolProfile();
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(calls).toEqual([
+      { action: 'listTerms', payload: { token: 'tok-1' } },
+      { action: 'listTeachingAssignments', payload: { token: 'tok-1', termId: 'term-1' } },
+      { action: 'getSchoolProfile', payload: {} },
+    ]);
+
+    // Own enumerable properties support `{ ...api, logout: ... }` overrides
+    const overridden = {
+      ...api,
+      async logout(_token: string) {
+        throw new Error('offline');
+      },
+    };
+    await expect(overridden.logout('tok-1')).rejects.toThrow('offline');
+  });
+});

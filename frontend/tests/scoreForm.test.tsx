@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { createInMemoryApiClient } from '../src/api/inMemoryApiClient.js';
+import { createTestApiClient } from './testApiClient.js';
 import { App } from '../src/app/App.js';
 import { buildScoreFormRows } from '../src/utils/scoreForm.js';
 import { createCsvWithBom, createXlsxBytes } from '../src/utils/spreadsheet.js';
@@ -9,7 +9,7 @@ import { createCsvWithBom, createXlsxBytes } from '../src/utils/spreadsheet.js';
 describe('Offline Score Form Download and Validated Import', () => {
   it('generates Score Form rows for visible periods, ignores Locked-column edits, highlights errors, and honors blank-preservation toggle', async () => {
     const user = userEvent.setup();
-    const api = createInMemoryApiClient([
+    const api = createTestApiClient([
       {
         id: 'u-admin',
         username: 'admin',

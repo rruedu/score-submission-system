@@ -1,14 +1,14 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { createInMemoryApiClient } from '../src/api/inMemoryApiClient.js';
+import { createTestApiClient } from './testApiClient.js';
 import { App } from '../src/app/App.js';
 import { createCsvWithBom } from '../src/utils/spreadsheet.js';
 
 describe('Admin Teacher accounts and bulk import UI', () => {
   it('lets Admin create, edit, disable, reset password, and bulk-import Teachers with validation preview', async () => {
     const user = userEvent.setup();
-    const api = createInMemoryApiClient([
+    const api = createTestApiClient([
       {
         id: 'u-admin',
         username: 'admin',

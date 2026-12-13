@@ -1,13 +1,13 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { createInMemoryApiClient } from '../src/api/inMemoryApiClient.js';
+import { createTestApiClient } from './testApiClient.js';
 import { App } from '../src/app/App.js';
 
 describe('School Profile Logo, Placement, and SweetAlert2 Popups', () => {
   it('lets Admin save School Profile (name + logo), shows it on LoginPage, Topbar, and Score Report, and displays SweetAlert2 popups', async () => {
     const user = userEvent.setup();
-    const api = createInMemoryApiClient([
+    const api = createTestApiClient([
       {
         id: 'u-admin',
         username: 'admin',

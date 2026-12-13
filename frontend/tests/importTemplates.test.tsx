@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { createInMemoryApiClient } from '../src/api/inMemoryApiClient.js';
+import { createTestApiClient } from './testApiClient.js';
 import { App } from '../src/app/App.js';
 import {
   STUDENT_IMPORT_TEMPLATE_ROWS,
@@ -61,7 +61,7 @@ describe('Admin Import Templates (Teachers & Students)', () => {
       .mockImplementation(() => {});
 
     try {
-      const api = createInMemoryApiClient([
+      const api = createTestApiClient([
         {
           id: 'u-admin',
           username: 'admin',

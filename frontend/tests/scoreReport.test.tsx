@@ -1,13 +1,13 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { createInMemoryApiClient } from '../src/api/inMemoryApiClient.js';
+import { createTestApiClient } from './testApiClient.js';
 import { App } from '../src/app/App.js';
 
 describe('Printable Score Reports UI', () => {
   it('renders all-subjects Student Score Reports for any Teacher and Admin with 4 signatures, advisor persistence, student filter, and unsubmitted warnings', async () => {
     const user = userEvent.setup();
-    const api = createInMemoryApiClient([
+    const api = createTestApiClient([
       {
         id: 'u-admin',
         username: 'admin',
@@ -247,7 +247,7 @@ describe('Printable Score Reports UI', () => {
 
   it('keeps Subject Score Report (Class Summary and Individual Slips) accessible in the second tab and from Teaching Assignments', async () => {
     const user = userEvent.setup();
-    const api = createInMemoryApiClient([
+    const api = createTestApiClient([
       {
         id: 'u-admin',
         username: 'admin',

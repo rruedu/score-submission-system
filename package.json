@@ -10,7 +10,7 @@
   ],
   "scripts": {
     "dev": "npm --workspace=frontend run dev",
-    "typecheck": "tsc -b shared frontend gas",
+    "typecheck": "tsc -b shared frontend gas && tsc --noEmit -p frontend/tsconfig.tests.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "build:frontend": "npm --workspace=frontend run build",

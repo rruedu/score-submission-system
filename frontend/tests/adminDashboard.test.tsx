@@ -1,14 +1,14 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { createInMemoryApiClient } from '../src/api/inMemoryApiClient.js';
+import { createTestApiClient } from './testApiClient.js';
 import { App } from '../src/app/App.js';
 import { buildConsolidatedExportSheets } from '../src/utils/adminExport.js';
 
 describe('Admin Submission Dashboard, Override Unlock, and Export UI', () => {
   it('filters Teaching Assignments, toggles per-assignment period override unlock, inspects details, and builds consolidated export sheets', async () => {
     const user = userEvent.setup();
-    const api = createInMemoryApiClient([
+    const api = createTestApiClient([
       {
         id: 'u-admin',
         username: 'admin',

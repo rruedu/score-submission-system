@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { createInMemoryApiClient } from '../src/api/inMemoryApiClient.js';
+import { createTestApiClient } from './testApiClient.js';
 import { App } from '../src/app/App.js';
 
 const SVG_SIG =
@@ -10,7 +10,7 @@ const SVG_SIG =
 describe('Electronic Signatures Management and Student Score Report Rendering', () => {
   it('lets Admin set Director & Teacher signatures, lets Teacher set own signature, renders 3 school signatures on Student Score Report, and toggles them off cleanly', async () => {
     const user = userEvent.setup();
-    const api = createInMemoryApiClient([
+    const api = createTestApiClient([
       {
         id: 'u-admin',
         username: 'admin',

@@ -10,6 +10,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@shared': path.resolve(rootDir, 'shared/src'),
+      '@gas': path.resolve(rootDir, 'gas/src'),
     },
   },
   test: {

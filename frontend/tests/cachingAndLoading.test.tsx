@@ -6,12 +6,12 @@ import {
   createCachingApiClient,
   peekCached,
 } from '../src/api/dataCache.js';
-import { createInMemoryApiClient } from '../src/api/inMemoryApiClient.js';
+import { createTestApiClient } from './testApiClient.js';
 import { App } from '../src/app/App.js';
 
 describe('SWR Caching, Prefetch, and Hybrid Loading Feedback', () => {
   it('deduplicates concurrent reads, invalidates cache on writes, and clears cache on logout', async () => {
-    const baseApi = createInMemoryApiClient([
+    const baseApi = createTestApiClient([
       {
         id: 'u-admin',
         username: 'admin',
@@ -58,7 +58,7 @@ describe('SWR Caching, Prefetch, and Hybrid Loading Feedback', () => {
 
   it('shows SweetAlert2 loading popup on cold load and allows manual refresh with toast', async () => {
     const user = userEvent.setup();
-    const baseApi = createInMemoryApiClient([
+    const baseApi = createTestApiClient([
       {
         id: 'u-admin',
         username: 'admin',

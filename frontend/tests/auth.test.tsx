@@ -1,13 +1,13 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { createInMemoryApiClient } from '../src/api/inMemoryApiClient.js';
+import { createTestApiClient } from './testApiClient.js';
 import { App } from '../src/app/App.js';
 
 describe('Authentication and role navigation UI', () => {
   it('shows Admin navigation after Admin login and Teacher navigation after Teacher login, and shows errors on invalid login', async () => {
     const user = userEvent.setup();
-    const api = createInMemoryApiClient([
+    const api = createTestApiClient([
       {
         id: 'u-admin',
         username: 'admin',
@@ -69,7 +69,7 @@ describe('Authentication and role navigation UI', () => {
 
   it('persists session across page reloads and returns to login when stored token is invalid', async () => {
     const user = userEvent.setup();
-    const api = createInMemoryApiClient([
+    const api = createTestApiClient([
       {
         id: 'u-teacher',
         username: 'teacher1',
@@ -98,7 +98,7 @@ describe('Authentication and role navigation UI', () => {
   it('returns to login when an in-memory session expires after reload', async () => {
     const user = userEvent.setup();
     let currentMs = Date.parse('2026-12-12T10:00:00.000Z');
-    const api = createInMemoryApiClient(
+    const api = createTestApiClient(
       [
         {
           id: 'u-teacher',
@@ -125,7 +125,7 @@ describe('Authentication and role navigation UI', () => {
 
   it('allows an authenticated user to change their password and log in with the new password', async () => {
     const user = userEvent.setup();
-    const api = createInMemoryApiClient([
+    const api = createTestApiClient([
       {
         id: 'u-teacher',
         username: 'teacher1',

@@ -1,4 +1,4 @@
-import type { ApiClient } from '@shared/index.js';
+import { ACTION_NAMES, type ActionName, type ApiClient } from '@shared/index.js';
 
 interface CacheBucket {
   values: Map<string, unknown>;
@@ -92,285 +92,246 @@ function deduplicatedFetch<T>(
   return promise;
 }
 
+interface ActionCachePolicy<K extends ActionName> {
+  clearAll?: boolean;
+  readKey?: (args: Parameters<ApiClient[K]>) => string | null;
+  writeThroughKey?: (args: Parameters<ApiClient[K]>) => string;
+  invalidate?: (args: Parameters<ApiClient[K]>) => {
+    token: string;
+    prefixes: readonly string[];
+  };
+}
+
+type CachePolicyMap = {
+  [K in ActionName]?: ActionCachePolicy<K>;
+};
+
+const TERM_INVALIDATION_PREFIXES = [
+  'terms',
+  'assignments',
+  'detail',
+  'dashboard',
+  'roomReport',
+] as const;
+
+const STUDENT_INVALIDATION_PREFIXES = [
+  'students',
+  'rooms',
+  'assignments',
+  'detail',
+  'dashboard',
+  'roomReport',
+] as const;
+
+const SCORE_INVALIDATION_PREFIXES = [
+  'assignments',
+  'dashboard',
+  'roomReport',
+] as const;
+
+const CACHE_POLICY: CachePolicyMap = {
+  login: { clearAll: true },
+  logout: { clearAll: true },
+
+  listTeachers: { readKey: ([token]) => cacheKeys.teachers(token) },
+  createTeacher: {
+    invalidate: ([input]) => ({
+      token: input.token,
+      prefixes: ['teachers', 'signatures'],
+    }),
+  },
+  updateTeacher: {
+    invalidate: ([input]) => ({
+      token: input.token,
+      prefixes: ['teachers', 'dashboard', 'roomReport', 'signatures'],
+    }),
+  },
+  bulkImportTeachers: {
+    invalidate: ([input]) => ({
+      token: input.token,
+      prefixes: ['teachers', 'signatures'],
+    }),
+  },
+
+  listTerms: { readKey: ([token]) => cacheKeys.terms(token) },
+  createTerm: {
+    invalidate: ([input]) => ({
+      token: input.token,
+      prefixes: TERM_INVALIDATION_PREFIXES,
+    }),
+  },
+  setActiveTerm: {
+    invalidate: ([input]) => ({
+      token: input.token,
+      prefixes: TERM_INVALIDATION_PREFIXES,
+    }),
+  },
+  setGradingPeriodStatus: {
+    invalidate: ([input]) => ({
+      token: input.token,
+      prefixes: TERM_INVALIDATION_PREFIXES,
+    }),
+  },
+
+  listStudents: {
+    readKey: ([input]) =>
+      !input.gradeLevel && !input.room
+        ? cacheKeys.students(input.token, input.termId)
+        : null,
+  },
+  listAvailableRooms: {
+    readKey: ([token, termId]) => cacheKeys.rooms(token, termId),
+  },
+  upsertStudent: {
+    invalidate: ([input]) => ({
+      token: input.token,
+      prefixes: STUDENT_INVALIDATION_PREFIXES,
+    }),
+  },
+  bulkImportStudents: {
+    invalidate: ([input]) => ({
+      token: input.token,
+      prefixes: STUDENT_INVALIDATION_PREFIXES,
+    }),
+  },
+
+  listTeachingAssignments: {
+    readKey: ([token, termId]) => cacheKeys.assignments(token, termId),
+  },
+  createTeachingAssignment: {
+    invalidate: ([input]) => ({
+      token: input.token,
+      prefixes: SCORE_INVALIDATION_PREFIXES,
+    }),
+  },
+  updateTeachingAssignment: {
+    invalidate: ([input]) => ({
+      token: input.token,
+      prefixes: ['assignments', 'detail', 'dashboard', 'roomReport'],
+    }),
+  },
+  getTeachingAssignmentDetail: {
+    readKey: ([token, assignmentId]) =>
+      cacheKeys.assignmentDetail(token, assignmentId),
+  },
+  saveScoreBatch: {
+    writeThroughKey: ([input]) =>
+      cacheKeys.assignmentDetail(input.token, input.assignmentId),
+    invalidate: ([input]) => ({
+      token: input.token,
+      prefixes: SCORE_INVALIDATION_PREFIXES,
+    }),
+  },
+  submitGradingPeriod: {
+    writeThroughKey: ([input]) =>
+      cacheKeys.assignmentDetail(input.token, input.assignmentId),
+    invalidate: ([input]) => ({
+      token: input.token,
+      prefixes: SCORE_INVALIDATION_PREFIXES,
+    }),
+  },
+
+  getAdminDashboard: {
+    readKey: ([token, termId]) => cacheKeys.adminDashboard(token, termId),
+  },
+  setPeriodOverrideUnlock: {
+    invalidate: ([input]) => ({
+      token: input.token,
+      prefixes: ['assignments', 'detail', 'dashboard', 'roomReport'],
+    }),
+  },
+  getRoomScoreReport: {
+    readKey: ([input]) =>
+      cacheKeys.roomScoreReport(
+        input.token,
+        input.termId,
+        input.gradeLevel,
+        input.room,
+      ),
+  },
+
+  getSignatureDirectory: {
+    readKey: ([token]) => cacheKeys.signatures(token),
+  },
+  updateMySignature: {
+    invalidate: ([input]) => ({
+      token: input.token,
+      prefixes: ['signatures'],
+    }),
+  },
+  updateTeacherSignature: {
+    invalidate: ([input]) => ({
+      token: input.token,
+      prefixes: ['signatures'],
+    }),
+  },
+  updateDirectorSignature: {
+    invalidate: ([input]) => ({
+      token: input.token,
+      prefixes: ['signatures'],
+    }),
+  },
+};
+
 /**
  * Decorates an ApiClient with per-instance SWR caching, in-flight request
- * deduplication, and automatic cache invalidation on writes.
+ * deduplication, and automatic cache invalidation driven by CACHE_POLICY.
  */
 export function createCachingApiClient(base: ApiClient): ApiClient {
-  const cachedApi: ApiClient = {
-    async login(input) {
-      clearApiCache(cachedApi);
-      return base.login(input);
-    },
+  const cachedApi = {} as Record<
+    ActionName,
+    (...args: unknown[]) => Promise<unknown>
+  >;
 
-    getSession(token) {
-      return base.getSession(token);
-    },
+  for (const action of ACTION_NAMES) {
+    const policy = CACHE_POLICY[action] as
+      | ActionCachePolicy<ActionName>
+      | undefined;
 
-    async logout(token) {
-      clearApiCache(cachedApi);
-      return base.logout(token);
-    },
+    cachedApi[action] = async (...args: unknown[]) => {
+      const invokeBase = () =>
+        (base[action] as (...callArgs: unknown[]) => Promise<unknown>)(...args);
 
-    changePassword(input) {
-      return base.changePassword(input);
-    },
+      if (!policy) {
+        return invokeBase();
+      }
+      if (policy.clearAll) {
+        clearApiCache(cachedApi as unknown as ApiClient);
+        return invokeBase();
+      }
+      if (policy.readKey) {
+        const key = policy.readKey(args as never);
+        if (key !== null) {
+          return deduplicatedFetch(
+            cachedApi as unknown as ApiClient,
+            key,
+            invokeBase,
+          );
+        }
+        return invokeBase();
+      }
 
-    listTeachers(token) {
-      return deduplicatedFetch(cachedApi, cacheKeys.teachers(token), () =>
-        base.listTeachers(token),
-      );
-    },
-
-    async createTeacher(input) {
-      const result = await base.createTeacher(input);
-      invalidateCachePrefixes(cachedApi, input.token, ['teachers', 'signatures']);
-      return result;
-    },
-
-    async updateTeacher(input) {
-      const result = await base.updateTeacher(input);
-      invalidateCachePrefixes(cachedApi, input.token, [
-        'teachers',
-        'dashboard',
-        'roomReport',
-        'signatures',
-      ]);
-      return result;
-    },
-
-    async resetTeacherPassword(input) {
-      await base.resetTeacherPassword(input);
-    },
-
-    async bulkImportTeachers(input) {
-      const result = await base.bulkImportTeachers(input);
-      invalidateCachePrefixes(cachedApi, input.token, ['teachers', 'signatures']);
-      return result;
-    },
-
-    listTerms(token) {
-      return deduplicatedFetch(cachedApi, cacheKeys.terms(token), () =>
-        base.listTerms(token),
-      );
-    },
-
-    async createTerm(input) {
-      const result = await base.createTerm(input);
-      invalidateCachePrefixes(cachedApi, input.token, [
-        'terms',
-        'assignments',
-        'detail',
-        'dashboard',
-        'roomReport',
-      ]);
-      return result;
-    },
-
-    async setActiveTerm(input) {
-      const result = await base.setActiveTerm(input);
-      invalidateCachePrefixes(cachedApi, input.token, [
-        'terms',
-        'assignments',
-        'detail',
-        'dashboard',
-        'roomReport',
-      ]);
-      return result;
-    },
-
-    async setGradingPeriodStatus(input) {
-      const result = await base.setGradingPeriodStatus(input);
-      invalidateCachePrefixes(cachedApi, input.token, [
-        'terms',
-        'assignments',
-        'detail',
-        'dashboard',
-        'roomReport',
-      ]);
-      return result;
-    },
-
-    listStudents(input) {
-      if (!input.gradeLevel && !input.room) {
-        return deduplicatedFetch(
-          cachedApi,
-          cacheKeys.students(input.token, input.termId),
-          () => base.listStudents(input),
+      const result = await invokeBase();
+      if (policy.writeThroughKey) {
+        setCached(
+          cachedApi as unknown as ApiClient,
+          policy.writeThroughKey(args as never),
+          result,
         );
       }
-      return base.listStudents(input);
-    },
-
-    listAvailableRooms(token, termId) {
-      return deduplicatedFetch(cachedApi, cacheKeys.rooms(token, termId), () =>
-        base.listAvailableRooms(token, termId),
-      );
-    },
-
-    async upsertStudent(input) {
-      const result = await base.upsertStudent(input);
-      invalidateCachePrefixes(cachedApi, input.token, [
-        'students',
-        'rooms',
-        'assignments',
-        'detail',
-        'dashboard',
-        'roomReport',
-      ]);
+      if (policy.invalidate) {
+        const { token, prefixes } = policy.invalidate(args as never);
+        invalidateCachePrefixes(
+          cachedApi as unknown as ApiClient,
+          token,
+          prefixes,
+        );
+      }
       return result;
-    },
+    };
+  }
 
-    async bulkImportStudents(input) {
-      const result = await base.bulkImportStudents(input);
-      invalidateCachePrefixes(cachedApi, input.token, [
-        'students',
-        'rooms',
-        'assignments',
-        'detail',
-        'dashboard',
-        'roomReport',
-      ]);
-      return result;
-    },
-
-    listTeachingAssignments(token, termId) {
-      return deduplicatedFetch(
-        cachedApi,
-        cacheKeys.assignments(token, termId),
-        () => base.listTeachingAssignments(token, termId),
-      );
-    },
-
-    async createTeachingAssignment(input) {
-      const result = await base.createTeachingAssignment(input);
-      invalidateCachePrefixes(cachedApi, input.token, [
-        'assignments',
-        'dashboard',
-        'roomReport',
-      ]);
-      return result;
-    },
-
-    async updateTeachingAssignment(input) {
-      const result = await base.updateTeachingAssignment(input);
-      invalidateCachePrefixes(cachedApi, input.token, [
-        'assignments',
-        'detail',
-        'dashboard',
-        'roomReport',
-      ]);
-      return result;
-    },
-
-    getTeachingAssignmentDetail(token, assignmentId) {
-      return deduplicatedFetch(
-        cachedApi,
-        cacheKeys.assignmentDetail(token, assignmentId),
-        () => base.getTeachingAssignmentDetail(token, assignmentId),
-      );
-    },
-
-    async saveScoreBatch(input) {
-      const result = await base.saveScoreBatch(input);
-      setCached(
-        cachedApi,
-        cacheKeys.assignmentDetail(input.token, input.assignmentId),
-        result,
-      );
-      invalidateCachePrefixes(cachedApi, input.token, [
-        'assignments',
-        'dashboard',
-        'roomReport',
-      ]);
-      return result;
-    },
-
-    async submitGradingPeriod(input) {
-      const result = await base.submitGradingPeriod(input);
-      setCached(
-        cachedApi,
-        cacheKeys.assignmentDetail(input.token, input.assignmentId),
-        result,
-      );
-      invalidateCachePrefixes(cachedApi, input.token, [
-        'assignments',
-        'dashboard',
-        'roomReport',
-      ]);
-      return result;
-    },
-
-    getAdminDashboard(token, termId) {
-      return deduplicatedFetch(
-        cachedApi,
-        cacheKeys.adminDashboard(token, termId),
-        () => base.getAdminDashboard(token, termId),
-      );
-    },
-
-    async setPeriodOverrideUnlock(input) {
-      const result = await base.setPeriodOverrideUnlock(input);
-      invalidateCachePrefixes(cachedApi, input.token, [
-        'assignments',
-        'detail',
-        'dashboard',
-        'roomReport',
-      ]);
-      return result;
-    },
-
-    getConsolidatedExportData(input) {
-      return base.getConsolidatedExportData(input);
-    },
-
-    getRoomScoreReport(input) {
-      return deduplicatedFetch(
-        cachedApi,
-        cacheKeys.roomScoreReport(
-          input.token,
-          input.termId,
-          input.gradeLevel,
-          input.room,
-        ),
-        () => base.getRoomScoreReport(input),
-      );
-    },
-
-    getSchoolProfile() {
-      return base.getSchoolProfile();
-    },
-
-    updateSchoolProfile(input) {
-      return base.updateSchoolProfile(input);
-    },
-
-    getSignatureDirectory(token) {
-      return deduplicatedFetch(cachedApi, cacheKeys.signatures(token), () =>
-        base.getSignatureDirectory(token),
-      );
-    },
-
-    async updateMySignature(input) {
-      const result = await base.updateMySignature(input);
-      invalidateCachePrefixes(cachedApi, input.token, ['signatures']);
-      return result;
-    },
-
-    async updateTeacherSignature(input) {
-      const result = await base.updateTeacherSignature(input);
-      invalidateCachePrefixes(cachedApi, input.token, ['signatures']);
-      return result;
-    },
-
-    async updateDirectorSignature(input) {
-      const result = await base.updateDirectorSignature(input);
-      invalidateCachePrefixes(cachedApi, input.token, ['signatures']);
-      return result;
-    },
-  };
-
-  return cachedApi;
+  return cachedApi as unknown as ApiClient;
 }
 
 /** Warms commonly accessed data right after authentication so first tab switches feel instant. */
