@@ -88,7 +88,7 @@ export function StudentPasswordResetView({
       <section className="card">
         <div className="row-between" style={{ gap: '0.75rem', flexWrap: 'wrap' }}>
           <div className="row-actions" style={{ alignItems: 'center' }}>
-            <h2 style={{ margin: 0 }}>รีเซ็ตรหัสนักเรียน</h2>
+            <h2 style={{ margin: 0 }}>รีเซ็ตรหัสผ่านนักเรียน</h2>
             {accountList?.termDisplayLabel && (
               <span className="badge badge-success">
                 ภาคเรียน {accountList.termDisplayLabel}

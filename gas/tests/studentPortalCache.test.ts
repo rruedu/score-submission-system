@@ -77,7 +77,7 @@ function setupCachedSchool() {
     username: 'admin',
     password: 'AdminPassword1!',
   }).token;
-  backend.createTeacher({
+  const teacher1 = backend.createTeacher({
     token: adminToken,
     username: 'teacher1',
     fullName: 'ครูสมศรี ใจดี',
@@ -197,6 +197,7 @@ function setupCachedSchool() {
     clock,
     backend,
     adminToken,
+    teacher1,
     teacherToken,
     term1,
     s1,
@@ -483,6 +484,34 @@ describe('Student Portal 5-minute CacheStore snapshots and automatic invalidatio
     expect(() => backend.studentGetSession(rotated.token)).toThrowError(
       expect.objectContaining({ code: 'UNAUTHORIZED' }),
     );
+  });
+
+  it('invalidates cached room snapshots immediately when Admin updates a teacher fullName', () => {
+    const { backend, adminToken, teacher1, token1, token3 } =
+      setupCachedSchool();
+
+    // Warm both ม.1/1 and ม.1/2 room caches
+    expect(
+      backend.studentGetScoreView({ token: token1 }).assignments[0]?.teacherName,
+    ).toBe('ครูสมศรี ใจดี');
+    expect(
+      backend.studentGetScoreView({ token: token3 }).assignments[0]?.teacherName,
+    ).toBe('ครูสมศรี ใจดี');
+
+    // Admin renames teacher1 -> both affected rooms must reflect the new name immediately
+    backend.updateTeacher({
+      token: adminToken,
+      teacherId: teacher1.id,
+      fullName: 'ครูสมศรี ใจดีมาก',
+      status: 'active',
+    });
+
+    expect(
+      backend.studentGetScoreView({ token: token1 }).assignments[0]?.teacherName,
+    ).toBe('ครูสมศรี ใจดีมาก');
+    expect(
+      backend.studentGetScoreView({ token: token3 }).assignments[0]?.teacherName,
+    ).toBe('ครูสมศรี ใจดีมาก');
   });
 
   it('expires cached snapshots after 5 minutes so direct manual Google Sheets edits self-heal', () => {

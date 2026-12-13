@@ -75,7 +75,7 @@ async function seedSchoolWithStudentsAndAccounts() {
 }
 
 describe('Teacher & Admin Student Password Reset UI', () => {
-  it('lets a cross-room Teacher filter/search students in รีเซ็ตรหัสนักเรียน, reset password, invalidate prior token, clear lockout, and force password change on next login', async () => {
+  it('lets a cross-room Teacher filter/search students in รีเซ็ตรหัสผ่านนักเรียน, reset password, invalidate prior token, clear lockout, and force password change on next login', async () => {
     const user = userEvent.setup();
     const { api, adminToken, student1ActiveToken } =
       await seedSchoolWithStudentsAndAccounts();
@@ -93,7 +93,7 @@ describe('Teacher & Admin Student Password Reset UI', () => {
     await user.click(screen.getByRole('button', { name: 'เข้าสู่ระบบ' }));
 
     await user.click(
-      await screen.findByRole('button', { name: 'รีเซ็ตรหัสนักเรียน' }),
+      await screen.findByRole('button', { name: 'รีเซ็ตรหัสผ่านนักเรียน' }),
     );
 
     expect(await screen.findByText('เด็กชายกิตติ ใจดี')).toBeInTheDocument();

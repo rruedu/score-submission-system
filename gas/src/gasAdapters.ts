@@ -6,6 +6,7 @@ import type {
 } from './ports.js';
 import {
   applyUpsertRows,
+  backfillMissingRowColumns,
   findMissingHeaders,
   normalizeSheetRow,
   SHEET_HEADERS,
@@ -156,13 +157,7 @@ export function createGasSheetStore(spreadsheetId: string): SheetStore {
           const cached = tableCache.get(name);
           if (cached) {
             cached.headers = [...existingHeaders, ...missing];
-            for (const row of cached.rows) {
-              for (const col of missing) {
-                if (!(col in row)) {
-                  row[col] = '';
-                }
-              }
-            }
+            backfillMissingRowColumns(cached.rows, missing);
           }
         }
       }

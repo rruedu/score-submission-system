@@ -5,13 +5,15 @@ import {
   type StudentGetScoreViewInput,
   type StudentPeriodScoreCell,
   type StudentPortalAssignmentRow,
-  type StudentPortalProfile,
   type StudentScoreViewData,
   type StudentTermOption,
 } from '@shared/index.js';
 import type { ServiceContext } from './context.js';
 import type { SheetRow } from './sheetStore.js';
-import { requireActiveStudentSession } from './studentAuthService.js';
+import {
+  requireActiveStudentSession,
+  toStudentPortalProfile,
+} from './studentAuthService.js';
 import {
   getCachedRoomScoreSnapshot,
   getCachedStudentRowsByCode,
@@ -25,17 +27,6 @@ const PERIOD_INDEX_BY_KEY: Record<GradingPeriodKey, 0 | 1 | 2 | 3> = {
   post_midterm: 2,
   final: 3,
 };
-
-function toStudentPortalProfile(row: SheetRow): StudentPortalProfile {
-  const parsedSeat = Number(row.seat_number ?? '0');
-  return {
-    studentCode: (row.student_code ?? '').trim(),
-    fullName: row.full_name ?? '',
-    gradeLevel: row.grade_level ?? '',
-    room: row.room ?? '',
-    seatNumber: Number.isFinite(parsedSeat) ? parsedSeat : 0,
-  };
-}
 
 export function createStudentPortalService(ctx: ServiceContext) {
   return {

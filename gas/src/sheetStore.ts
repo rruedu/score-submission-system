@@ -167,6 +167,19 @@ export function findMissingHeaders(
   return requiredHeaders.filter((header) => !existingHeaders.includes(header));
 }
 
+export function backfillMissingRowColumns(
+  rows: SheetRow[],
+  missingColumns: readonly string[],
+): void {
+  for (const row of rows) {
+    for (const col of missingColumns) {
+      if (!(col in row)) {
+        row[col] = '';
+      }
+    }
+  }
+}
+
 export function normalizeSheetRow(
   headers: readonly string[],
   row: SheetRow,
@@ -263,13 +276,7 @@ export function createInMemorySheetStore(): SheetStore {
       const missing = findMissingHeaders(existing.headers, headers);
       if (missing.length > 0) {
         existing.headers.push(...missing);
-        for (const row of existing.rows) {
-          for (const col of missing) {
-            if (!(col in row)) {
-              row[col] = '';
-            }
-          }
-        }
+        backfillMissingRowColumns(existing.rows, missing);
       }
     },
     listSheets() {

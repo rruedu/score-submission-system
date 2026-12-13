@@ -1700,55 +1700,6 @@ body {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
-
-  .student-print-header {
-    text-align: center;
-    padding-bottom: 0.65rem;
-    margin-bottom: 0.75rem;
-    border-bottom: 1.5px solid #000000;
-  }
-
-  .student-print-title {
-    margin: 0.25rem 0 0.15rem 0;
-    font-size: 1.25rem;
-    font-weight: 700;
-    color: #000000 !important;
-  }
-
-  .student-print-meta,
-  .student-identity-card .subtitle,
-  .student-assignment-code {
-    margin: 0;
-    color: #000000 !important;
-  }
-
-  .student-identity-card {
-    margin-bottom: 0.75rem !important;
-  }
-
-  .student-mobile-assignment-flag {
-    display: none !important;
-  }
-
-  .data-table td.student-score-cell-below-half,
-  .student-score-cell-below-half .student-score-value,
-  .badge-below-half {
-    color: #dc2626 !important;
-    font-weight: 700 !important;
-    background: #ffffff !important;
-    border-color: #dc2626 !important;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
-  }
-
-  .student-print-footer {
-    margin-top: 1.25rem;
-    padding-top: 0.65rem;
-    border-top: 1px dashed #000000;
-    color: #000000 !important;
-    font-size: 0.95rem;
-    font-weight: 600;
-  }
 }
 
 /* Portal switch link on login cards */
@@ -1963,6 +1914,57 @@ body {
   text-align: center;
   font-size: 0.85rem;
   color: var(--text-muted);
+}
+
+@media print {
+  .student-print-header {
+    text-align: center;
+    padding-bottom: 0.65rem;
+    margin-bottom: 0.75rem;
+    border-bottom: 1.5px solid #000000;
+  }
+
+  .student-print-title {
+    margin: 0.25rem 0 0.15rem 0;
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: #000000 !important;
+  }
+
+  .student-print-meta,
+  .student-identity-card .subtitle,
+  .student-assignment-code {
+    margin: 0;
+    color: #000000 !important;
+  }
+
+  .student-identity-card {
+    margin-bottom: 0.75rem !important;
+  }
+
+  .student-mobile-assignment-flag {
+    display: none !important;
+  }
+
+  .data-table td.student-score-cell-below-half,
+  .student-score-cell-below-half .student-score-value,
+  .badge-below-half {
+    color: #dc2626 !important;
+    font-weight: 700 !important;
+    background: #ffffff !important;
+    border-color: #dc2626 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .student-print-footer {
+    margin-top: 1.25rem;
+    padding-top: 0.65rem;
+    border-top: 1px dashed #000000;
+    color: #000000 !important;
+    font-size: 0.95rem;
+    font-weight: 600;
+  }
 }
 
 .student-retry-banner {

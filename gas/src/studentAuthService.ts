@@ -8,6 +8,7 @@ import {
   type StudentChangePasswordInput,
   type StudentLoginInput,
   type StudentLoginResult,
+  type StudentPortalProfile,
   type StudentSessionScope,
 } from '@shared/index.js';
 import {
@@ -150,18 +151,24 @@ function findStudentAccountRow(
     .find((row) => (row.student_code ?? '').trim() === studentCode);
 }
 
+export function toStudentPortalProfile(row: SheetRow): StudentPortalProfile {
+  const parsedSeat = Number(row.seat_number ?? '0');
+  return {
+    studentCode: (row.student_code ?? '').trim(),
+    fullName: row.full_name ?? '',
+    gradeLevel: row.grade_level ?? '',
+    room: row.room ?? '',
+    seatNumber: Number.isFinite(parsedSeat) ? parsedSeat : 0,
+  };
+}
+
 function toAuthenticatedStudent(
   studentRow: SheetRow,
   activeTerm: ActiveTermRef,
   scope: StudentSessionScope,
 ): AuthenticatedStudent {
-  const parsedSeat = Number(studentRow.seat_number ?? '0');
   return {
-    studentCode: (studentRow.student_code ?? '').trim(),
-    fullName: studentRow.full_name ?? '',
-    gradeLevel: studentRow.grade_level ?? '',
-    room: studentRow.room ?? '',
-    seatNumber: Number.isFinite(parsedSeat) ? parsedSeat : 0,
+    ...toStudentPortalProfile(studentRow),
     termId: activeTerm.termId,
     termDisplayLabel: activeTerm.displayLabel,
     scope,

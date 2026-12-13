@@ -145,18 +145,22 @@ function safeCacheRemove(ctx: ServiceContext, key: string): void {
   }
 }
 
+function formatBucketKey(prefix: string, bucketIndex: number): string {
+  return `${prefix}${bucketIndex}`;
+}
+
 function studentRosterBucketKey(studentCode: string): string {
-  return `${STUDENT_ROSTER_BUCKET_PREFIX}${hashBucket(
-    studentCode.trim(),
-    STUDENT_ROSTER_BUCKET_COUNT,
-  )}`;
+  return formatBucketKey(
+    STUDENT_ROSTER_BUCKET_PREFIX,
+    hashBucket(studentCode.trim(), STUDENT_ROSTER_BUCKET_COUNT),
+  );
 }
 
 function studentAccountBucketKey(studentCode: string): string {
-  return `${STUDENT_ACCOUNT_BUCKET_PREFIX}${hashBucket(
-    studentCode.trim(),
-    STUDENT_ACCOUNT_BUCKET_COUNT,
-  )}`;
+  return formatBucketKey(
+    STUDENT_ACCOUNT_BUCKET_PREFIX,
+    hashBucket(studentCode.trim(), STUDENT_ACCOUNT_BUCKET_COUNT),
+  );
 }
 
 function roomScoresCacheKey(
@@ -253,53 +257,71 @@ export function getCachedStudentTermsSnapshot(
   return snapshot;
 }
 
-export function getCachedStudentRowsByCode(
+function readOrPopulateStudentCodeBucket<TValue>(
   ctx: ServiceContext,
   studentCode: string,
-): SheetRow[] {
+  options: {
+    prefix: string;
+    bucketCount: number;
+    loadRows: () => SheetRow[];
+    addRow: (bucket: Record<string, TValue>, code: string, row: SheetRow) => void;
+  },
+): TValue | undefined {
   const normalizedCode = studentCode.trim();
   if (!normalizedCode) {
-    return [];
+    return undefined;
   }
 
-  const targetBucketIndex = hashBucket(
-    normalizedCode,
-    STUDENT_ROSTER_BUCKET_COUNT,
-  );
-  const targetKey = `${STUDENT_ROSTER_BUCKET_PREFIX}${targetBucketIndex}`;
-  const cachedBucket = safeCacheGet<Record<string, CompactStudentTuple[]>>(
-    ctx,
-    targetKey,
-  );
+  const targetBucketIndex = hashBucket(normalizedCode, options.bucketCount);
+  const targetKey = formatBucketKey(options.prefix, targetBucketIndex);
+  const cachedBucket = safeCacheGet<Record<string, TValue>>(ctx, targetKey);
   if (cachedBucket) {
-    const tuples = ownRecordGet(cachedBucket, normalizedCode);
-    return tuples ? tuples.map(fromCompactStudentTuple) : [];
+    return ownRecordGet(cachedBucket, normalizedCode);
   }
 
   // Populate only the requested bucket so a cache miss cannot overwrite an
   // unrelated bucket that was concurrently invalidated by another mutation.
-  const bucket: Record<string, CompactStudentTuple[]> = Object.create(
-    null,
-  ) as Record<string, CompactStudentTuple[]>;
-  for (const row of ctx.store.getRows('Students')) {
+  const bucket: Record<string, TValue> = Object.create(null) as Record<
+    string,
+    TValue
+  >;
+  for (const row of options.loadRows()) {
     const code = (row.student_code ?? '').trim();
     if (!code) {
       continue;
     }
-    if (hashBucket(code, STUDENT_ROSTER_BUCKET_COUNT) !== targetBucketIndex) {
+    if (hashBucket(code, options.bucketCount) !== targetBucketIndex) {
       continue;
     }
-    const compact = toCompactStudentTuple(row);
-    const existing = ownRecordGet(bucket, code);
-    if (existing) {
-      existing.push(compact);
-    } else {
-      bucket[code] = [compact];
-    }
+    options.addRow(bucket, code, row);
   }
 
   safeCachePut(ctx, targetKey, bucket);
-  const tuples = ownRecordGet(bucket, normalizedCode);
+  return ownRecordGet(bucket, normalizedCode);
+}
+
+export function getCachedStudentRowsByCode(
+  ctx: ServiceContext,
+  studentCode: string,
+): SheetRow[] {
+  const tuples = readOrPopulateStudentCodeBucket<CompactStudentTuple[]>(
+    ctx,
+    studentCode,
+    {
+      prefix: STUDENT_ROSTER_BUCKET_PREFIX,
+      bucketCount: STUDENT_ROSTER_BUCKET_COUNT,
+      loadRows: () => ctx.store.getRows('Students'),
+      addRow: (bucket, code, row) => {
+        const compact = toCompactStudentTuple(row);
+        const existing = ownRecordGet(bucket, code);
+        if (existing) {
+          existing.push(compact);
+        } else {
+          bucket[code] = [compact];
+        }
+      },
+    },
+  );
   return tuples ? tuples.map(fromCompactStudentTuple) : [];
 }
 
@@ -307,40 +329,14 @@ export function getCachedStudentAccountByCode(
   ctx: ServiceContext,
   studentCode: string,
 ): SheetRow | undefined {
-  const normalizedCode = studentCode.trim();
-  if (!normalizedCode) {
-    return undefined;
-  }
-
-  const targetBucketIndex = hashBucket(
-    normalizedCode,
-    STUDENT_ACCOUNT_BUCKET_COUNT,
-  );
-  const targetKey = `${STUDENT_ACCOUNT_BUCKET_PREFIX}${targetBucketIndex}`;
-  const cachedBucket = safeCacheGet<Record<string, SheetRow>>(ctx, targetKey);
-  if (cachedBucket) {
-    return ownRecordGet(cachedBucket, normalizedCode);
-  }
-
-  // Populate only the requested bucket so a miss never rewrites another
-  // student's recently invalidated credential bucket.
-  const bucket: Record<string, SheetRow> = Object.create(null) as Record<
-    string,
-    SheetRow
-  >;
-  for (const row of ctx.store.getRowsOrEmpty('StudentAccounts')) {
-    const code = (row.student_code ?? '').trim();
-    if (!code) {
-      continue;
-    }
-    if (hashBucket(code, STUDENT_ACCOUNT_BUCKET_COUNT) !== targetBucketIndex) {
-      continue;
-    }
-    bucket[code] = compactStudentAccountRow(row);
-  }
-
-  safeCachePut(ctx, targetKey, bucket);
-  return ownRecordGet(bucket, normalizedCode);
+  return readOrPopulateStudentCodeBucket<SheetRow>(ctx, studentCode, {
+    prefix: STUDENT_ACCOUNT_BUCKET_PREFIX,
+    bucketCount: STUDENT_ACCOUNT_BUCKET_COUNT,
+    loadRows: () => ctx.store.getRowsOrEmpty('StudentAccounts'),
+    addRow: (bucket, code, row) => {
+      bucket[code] = compactStudentAccountRow(row);
+    },
+  });
 }
 
 export function getCachedRoomScoreSnapshot(
@@ -484,4 +480,29 @@ export function invalidateStudentRoomScoresCache(
     return;
   }
   safeCacheRemove(ctx, roomScoresCacheKey(termId, gradeLevel, room));
+}
+
+export function invalidateStudentRoomScoresForTeacher(
+  ctx: ServiceContext,
+  teacherId: string,
+): void {
+  const normalizedTeacherId = teacherId.trim();
+  if (!normalizedTeacherId) {
+    return;
+  }
+  const cacheKeys = new Set<string>();
+  for (const row of ctx.store.getRows('TeachingAssignments')) {
+    if ((row.teacher_id ?? '').trim() !== normalizedTeacherId) {
+      continue;
+    }
+    const termId = (row.term_id ?? '').trim();
+    const gradeLevel = (row.grade_level ?? '').trim();
+    const room = (row.room ?? '').trim();
+    if (termId && gradeLevel && room) {
+      cacheKeys.add(roomScoresCacheKey(termId, gradeLevel, room));
+    }
+  }
+  for (const key of cacheKeys) {
+    safeCacheRemove(ctx, key);
+  }
 }

@@ -92,7 +92,7 @@ const TEACHER_NAV: readonly NavEntry[] = [
   { id: 'assignments', label: 'รายวิชาที่สอน', iconClass: 'nav-icon-indigo', Icon: BookOpenIcon },
   { id: 'scores', label: 'กรอกและนำเข้าคะแนน', iconClass: 'nav-icon-pink', Icon: GridEditIcon },
   { id: 'reports', label: 'พิมพ์รายงานคะแนน', iconClass: 'nav-icon-emerald', Icon: PrinterIcon },
-  { id: 'student-passwords', label: 'รีเซ็ตรหัสนักเรียน', iconClass: 'nav-icon-violet', Icon: KeyIcon },
+  { id: 'student-passwords', label: 'รีเซ็ตรหัสผ่านนักเรียน', iconClass: 'nav-icon-violet', Icon: KeyIcon },
   { id: 'signature', label: 'ลายเซ็นของฉัน', iconClass: 'nav-icon-amber', Icon: SignatureIcon },
 ];
 

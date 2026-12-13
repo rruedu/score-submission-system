@@ -16,6 +16,7 @@ import {
   type ServiceContext,
 } from './context.js';
 import type { SheetRow } from './sheetStore.js';
+import { invalidateStudentRoomScoresForTeacher } from './studentPortalCache.js';
 
 function toTeacherSummary(row: SheetRow): TeacherAccountSummary {
   return {
@@ -116,6 +117,10 @@ export function createTeacherAccountService(ctx: ServiceContext) {
             return updatedRow;
           },
         );
+
+        if ((targetRow.full_name ?? '') !== fullName) {
+          invalidateStudentRoomScoresForTeacher(ctx, input.teacherId);
+        }
 
         if (status === 'disabled') {
           ctx.store.deleteRows(
