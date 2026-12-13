@@ -1,5 +1,12 @@
 import type { Clock, CryptoProvider } from './ports.js';
-import type { SheetName, SheetRow, SheetStore } from './sheetStore.js';
+import {
+  applyUpsertRows,
+  normalizeSheetRow,
+  SHEET_HEADERS,
+  type SheetName,
+  type SheetRow,
+  type SheetStore,
+} from './sheetStore.js';
 
 const LOCK_WAIT_MS = 30_000;
 
@@ -104,7 +111,7 @@ export function createGasSheetStore(spreadsheetId: string): SheetStore {
     range.setValues(matrix);
   };
 
-  return {
+  const store: SheetStore = {
     withLock<T>(fn: () => T): T {
       const lock = LockService.getScriptLock();
       lock.waitLock(LOCK_WAIT_MS);
@@ -147,6 +154,24 @@ export function createGasSheetStore(spreadsheetId: string): SheetStore {
       return readHeadersAndRows(name, sheet).rows.map((row) => ({ ...row }));
     },
 
+    getRowsOrEmpty(name) {
+      const cachedSheet = sheetCache.get(name);
+      if (cachedSheet) {
+        return readHeadersAndRows(name, cachedSheet).rows.map((row) => ({
+          ...row,
+        }));
+      }
+      if (cachedSheetNames && !cachedSheetNames.includes(name)) {
+        return [];
+      }
+      const sheet = getSpreadsheet().getSheetByName(name);
+      if (!sheet) {
+        return [];
+      }
+      sheetCache.set(name, sheet);
+      return readHeadersAndRows(name, sheet).rows.map((row) => ({ ...row }));
+    },
+
     appendRows(name, rows) {
       if (rows.length === 0) {
         return;
@@ -160,7 +185,9 @@ export function createGasSheetStore(spreadsheetId: string): SheetStore {
       range.setValues(matrix);
       const cached = tableCache.get(name);
       if (cached) {
-        cached.rows.push(...rows.map((row) => ({ ...row })));
+        cached.rows.push(
+          ...rows.map((row) => normalizeSheetRow(headers, row)),
+        );
       }
     },
 
@@ -173,13 +200,37 @@ export function createGasSheetStore(spreadsheetId: string): SheetStore {
           return row;
         }
         updatedCount += 1;
-        return updater({ ...row });
+        return normalizeSheetRow(headers, updater({ ...row }));
       });
       if (updatedCount > 0) {
         rewriteDataRows(sheet, headers, nextRows);
         tableCache.set(name, { headers, rows: nextRows });
       }
       return updatedCount;
+    },
+
+    upsertRows(name, keyFields, entries, options) {
+      if (entries.length === 0) {
+        return;
+      }
+      store.ensureSheet(name, SHEET_HEADERS[name]);
+      const sheet = getRequiredSheet(name);
+      const { headers, rows } = readHeadersAndRows(name, sheet);
+      const { nextRows, updatedCount, insertedRows } = applyUpsertRows(
+        headers,
+        rows,
+        keyFields,
+        entries,
+        options,
+      );
+      if (updatedCount === 0) {
+        if (insertedRows.length > 0) {
+          store.appendRows(name, insertedRows);
+        }
+        return;
+      }
+      rewriteDataRows(sheet, headers, nextRows);
+      tableCache.set(name, { headers, rows: nextRows });
     },
 
     deleteRows(name, predicate) {
@@ -194,6 +245,8 @@ export function createGasSheetStore(spreadsheetId: string): SheetStore {
       return deletedCount;
     },
   };
+
+  return store;
 }
 
 export function createGasCryptoProvider(): CryptoProvider {

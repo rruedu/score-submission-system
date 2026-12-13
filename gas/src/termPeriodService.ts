@@ -6,7 +6,6 @@ import {
   type CreateTermInput,
   type GradingPeriodKey,
   type GradingPeriodStatus,
-  type PeriodControl,
   type SetActiveTermInput,
   type SetGradingPeriodStatusInput,
 } from '@shared/index.js';
@@ -17,6 +16,14 @@ import {
   type ServiceContext,
 } from './context.js';
 import type { SheetRow } from './sheetStore.js';
+import {
+  buildTermDto,
+  buildTermDtoFromControlMap,
+  getTermRowOrThrow,
+  indexPeriodControlsByTerm,
+  loadTermSnapshot,
+  parseOverrideUnlocks,
+} from './termSnapshot.js';
 
 const VALID_PERIOD_STATUSES = new Set<GradingPeriodStatus>([
   'hidden',
@@ -24,76 +31,23 @@ const VALID_PERIOD_STATUSES = new Set<GradingPeriodStatus>([
   'locked',
 ]);
 
-export function parsePeriodStatus(raw: string | undefined): GradingPeriodStatus {
-  if (raw === 'open' || raw === 'locked') {
-    return raw;
-  }
-  return 'hidden';
-}
-
-export function buildTermDto(
-  termRow: SheetRow,
-  controlRows: readonly SheetRow[],
-  viewerRole: AccountRole,
-): AcademicTerm {
-  const isActive = termRow.is_active === 'true';
-  const byKey = new Map<string, SheetRow>();
-  for (const row of controlRows) {
-    if (row.term_id === termRow.term_id) {
-      byKey.set(row.period_key ?? '', row);
-    }
-  }
-
-  const periodControls: PeriodControl[] = [];
-  for (const periodKey of GRADING_PERIOD_ORDER) {
-    const rawControl = byKey.get(periodKey);
-    const rawStatus = parsePeriodStatus(rawControl?.status);
-    if (viewerRole === 'teacher') {
-      if (rawStatus === 'hidden') {
-        continue;
-      }
-      periodControls.push({
-        periodKey,
-        status: isActive ? rawStatus : 'locked',
-        updatedAt: rawControl?.updated_at ?? '',
-      });
-    } else {
-      periodControls.push({
-        periodKey,
-        status: rawStatus,
-        updatedAt: rawControl?.updated_at ?? '',
-      });
-    }
-  }
-
-  return {
-    id: termRow.term_id ?? '',
-    academicYear: termRow.academic_year ?? '',
-    termNumber: termRow.term_number ?? '',
-    displayLabel: termRow.display_label ?? '',
-    isActive,
-    createdAt: termRow.created_at ?? '',
-    periodControls,
-  };
-}
-
 export function createTermPeriodService(ctx: ServiceContext) {
-  const getTermOrThrow = (termId: string): SheetRow => {
-    const row = ctx.store.getRows('Terms').find((t) => t.term_id === termId);
-    if (!row) {
-      throw new ApiError('NOT_FOUND', 'ไม่พบข้อมูลภาคเรียน');
-    }
-    return row;
-  };
-
   return {
     listTerms(token: string): AcademicTerm[] {
       const accountRow = requireAuthenticatedRow(ctx, token);
       const role: AccountRole =
         accountRow.role === 'admin' ? 'admin' : 'teacher';
       const terms = ctx.store.getRows('Terms');
-      const controls = ctx.store.getRows('PeriodControls');
-      return terms.map((term) => buildTermDto(term, controls, role));
+      const controlsByTerm = indexPeriodControlsByTerm(
+        ctx.store.getRows('PeriodControls'),
+      );
+      return terms.map((term) =>
+        buildTermDtoFromControlMap(
+          term,
+          controlsByTerm.get(term.term_id ?? ''),
+          role,
+        ),
+      );
     },
 
     createTerm(input: CreateTermInput): AcademicTerm {
@@ -165,7 +119,7 @@ export function createTermPeriodService(ctx: ServiceContext) {
     setActiveTerm(input: SetActiveTermInput): AcademicTerm {
       return ctx.store.withLock(() => {
         const adminRow = requireAdminRow(ctx, input.token);
-        const target = getTermOrThrow(input.termId);
+        const target = getTermRowOrThrow(ctx.store, input.termId);
         const nowIso = ctx.clock.now().toISOString();
 
         ctx.store.updateRows(
@@ -186,19 +140,14 @@ export function createTermPeriodService(ctx: ServiceContext) {
           nowIso,
         );
 
-        const updatedTerm = getTermOrThrow(input.termId);
-        return buildTermDto(
-          updatedTerm,
-          ctx.store.getRows('PeriodControls'),
-          'admin',
-        );
+        return loadTermSnapshot(ctx.store, input.termId).toTermDto('admin');
       });
     },
 
     setGradingPeriodStatus(input: SetGradingPeriodStatusInput): AcademicTerm {
       return ctx.store.withLock(() => {
         const adminRow = requireAdminRow(ctx, input.token);
-        const termRow = getTermOrThrow(input.termId);
+        getTermRowOrThrow(ctx.store, input.termId);
         if (!GRADING_PERIOD_ORDER.includes(input.periodKey)) {
           throw new ApiError('VALIDATION_ERROR', 'ช่วงคะแนนไม่ถูกต้อง');
         }
@@ -207,27 +156,14 @@ export function createTermPeriodService(ctx: ServiceContext) {
         }
 
         const nowIso = ctx.clock.now().toISOString();
-        const updatedCount = ctx.store.updateRows(
-          'PeriodControls',
-          (row) =>
-            row.term_id === input.termId && row.period_key === input.periodKey,
-          (row) => ({
-            ...row,
+        ctx.store.upsertRows('PeriodControls', ['term_id', 'period_key'], [
+          {
+            term_id: input.termId,
+            period_key: input.periodKey as GradingPeriodKey,
             status: input.status,
             updated_at: nowIso,
-          }),
-        );
-
-        if (updatedCount === 0) {
-          ctx.store.appendRows('PeriodControls', [
-            {
-              term_id: input.termId,
-              period_key: input.periodKey as GradingPeriodKey,
-              status: input.status,
-              updated_at: nowIso,
-            },
-          ]);
-        }
+          },
+        ]);
 
         appendAuditLog(
           ctx,
@@ -242,34 +178,20 @@ export function createTermPeriodService(ctx: ServiceContext) {
           'TeachingAssignments',
           (row) => row.term_id === input.termId,
           (row) => {
-            if (!row.override_unlock_json) {
+            const overrides = parseOverrideUnlocks(row);
+            if (!overrides[input.periodKey]) {
               return row;
             }
-            try {
-              const overrides = JSON.parse(row.override_unlock_json) as Record<
-                string,
-                boolean
-              >;
-              if (!overrides[input.periodKey]) {
-                return row;
-              }
-              delete overrides[input.periodKey];
-              return {
-                ...row,
-                override_unlock_json: JSON.stringify(overrides),
-                updated_at: nowIso,
-              };
-            } catch {
-              return row;
-            }
+            delete overrides[input.periodKey];
+            return {
+              ...row,
+              override_unlock_json: JSON.stringify(overrides),
+              updated_at: nowIso,
+            };
           },
         );
 
-        return buildTermDto(
-          termRow,
-          ctx.store.getRows('PeriodControls'),
-          'admin',
-        );
+        return loadTermSnapshot(ctx.store, input.termId).toTermDto('admin');
       });
     },
   };

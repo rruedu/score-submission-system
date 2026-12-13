@@ -97,18 +97,101 @@ export const SHEET_HEADERS: Record<SheetName, readonly string[]> = {
   TeacherSignatures: ['user_id', 'signature_data_url', 'updated_at'],
 };
 
+export interface UpsertRowsOptions {
+  merge?: (existing: SheetRow, incoming: SheetRow) => SheetRow;
+}
+
 export interface SheetStore {
   withLock<T>(fn: () => T): T;
   ensureSheet(name: SheetName, headers: readonly string[]): void;
   listSheets(): SheetName[];
   getRows(name: SheetName): SheetRow[];
+  getRowsOrEmpty(name: SheetName): SheetRow[];
   appendRows(name: SheetName, rows: readonly SheetRow[]): void;
   updateRows(
     name: SheetName,
     predicate: (row: SheetRow) => boolean,
     updater: (row: SheetRow) => SheetRow,
   ): number;
+  upsertRows(
+    name: SheetName,
+    keyFields: readonly string[],
+    entries: readonly SheetRow[],
+    options?: UpsertRowsOptions,
+  ): void;
   deleteRows(name: SheetName, predicate: (row: SheetRow) => boolean): number;
+}
+
+export function normalizeSheetRow(
+  headers: readonly string[],
+  row: SheetRow,
+): SheetRow {
+  const normalized: SheetRow = {};
+  for (const header of headers) {
+    normalized[header] = row[header] ?? '';
+  }
+  return normalized;
+}
+
+export function applyUpsertRows(
+  headers: readonly string[],
+  existingRows: readonly SheetRow[],
+  keyFields: readonly string[],
+  entries: readonly SheetRow[],
+  options?: UpsertRowsOptions,
+): {
+  nextRows: SheetRow[];
+  updatedCount: number;
+  insertedRows: SheetRow[];
+} {
+  const merge =
+    options?.merge ??
+    ((existing: SheetRow, incoming: SheetRow): SheetRow => ({
+      ...existing,
+      ...incoming,
+    }));
+  const makeKey = (row: SheetRow): string =>
+    JSON.stringify(keyFields.map((field) => row[field] ?? ''));
+
+  const incomingByKey = new Map<string, SheetRow>();
+  const orderedKeys: string[] = [];
+  for (const entry of entries) {
+    const key = makeKey(entry);
+    const prev = incomingByKey.get(key);
+    if (prev) {
+      incomingByKey.set(key, merge(prev, entry));
+    } else {
+      incomingByKey.set(key, entry);
+      orderedKeys.push(key);
+    }
+  }
+
+  const matchedKeys = new Set<string>();
+  let updatedCount = 0;
+  const updatedExisting = existingRows.map((row) => {
+    const key = makeKey(row);
+    const incoming = incomingByKey.get(key);
+    if (!incoming) {
+      return row;
+    }
+    matchedKeys.add(key);
+    updatedCount += 1;
+    return normalizeSheetRow(headers, merge({ ...row }, incoming));
+  });
+
+  const insertedRows: SheetRow[] = [];
+  for (const key of orderedKeys) {
+    if (matchedKeys.has(key)) {
+      continue;
+    }
+    insertedRows.push(normalizeSheetRow(headers, incomingByKey.get(key)!));
+  }
+
+  return {
+    nextRows: [...updatedExisting, ...insertedRows],
+    updatedCount,
+    insertedRows,
+  };
 }
 
 export function createInMemorySheetStore(): SheetStore {
@@ -122,15 +205,7 @@ export function createInMemorySheetStore(): SheetStore {
     return sheet;
   };
 
-  const normalizeRow = (headers: readonly string[], row: SheetRow): SheetRow => {
-    const normalized: SheetRow = {};
-    for (const header of headers) {
-      normalized[header] = row[header] ?? '';
-    }
-    return normalized;
-  };
-
-  return {
+  const store: SheetStore = {
     withLock<T>(fn: () => T): T {
       return fn();
     },
@@ -146,10 +221,17 @@ export function createInMemorySheetStore(): SheetStore {
       const sheet = requireSheet(name);
       return sheet.rows.map((row) => ({ ...row }));
     },
+    getRowsOrEmpty(name) {
+      const sheet = sheets.get(name);
+      if (!sheet) {
+        return [];
+      }
+      return sheet.rows.map((row) => ({ ...row }));
+    },
     appendRows(name, rows) {
       const sheet = requireSheet(name);
       for (const row of rows) {
-        sheet.rows.push(normalizeRow(sheet.headers, row));
+        sheet.rows.push(normalizeSheetRow(sheet.headers, row));
       }
     },
     updateRows(name, predicate, updater) {
@@ -160,9 +242,24 @@ export function createInMemorySheetStore(): SheetStore {
           return row;
         }
         updatedCount += 1;
-        return normalizeRow(sheet.headers, updater({ ...row }));
+        return normalizeSheetRow(sheet.headers, updater({ ...row }));
       });
       return updatedCount;
+    },
+    upsertRows(name, keyFields, entries, options) {
+      if (entries.length === 0) {
+        return;
+      }
+      store.ensureSheet(name, SHEET_HEADERS[name]);
+      const sheet = requireSheet(name);
+      const { nextRows } = applyUpsertRows(
+        sheet.headers,
+        sheet.rows,
+        keyFields,
+        entries,
+        options,
+      );
+      sheet.rows = nextRows;
     },
     deleteRows(name, predicate) {
       const sheet = requireSheet(name);
@@ -171,4 +268,6 @@ export function createInMemorySheetStore(): SheetStore {
       return before - sheet.rows.length;
     },
   };
+
+  return store;
 }

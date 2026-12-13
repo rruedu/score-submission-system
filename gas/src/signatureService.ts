@@ -13,7 +13,6 @@ import {
   requireAuthenticatedRow,
   type ServiceContext,
 } from './context.js';
-import { SHEET_HEADERS } from './sheetStore.js';
 
 const KEY_DIRECTOR_SIGNATURE = 'director_signature_data_url';
 
@@ -23,52 +22,33 @@ export function createSignatureService(ctx: ServiceContext) {
     signatureDataUrl: string | null,
     nowIso: string,
   ) => {
-    ctx.store.ensureSheet('TeacherSignatures', SHEET_HEADERS.TeacherSignatures);
-    const storedValue = signatureDataUrl ?? '';
-    const updated = ctx.store.updateRows(
-      'TeacherSignatures',
-      (row) => row.user_id === userId,
-      (row) => ({
-        ...row,
-        signature_data_url: storedValue,
+    ctx.store.upsertRows('TeacherSignatures', ['user_id'], [
+      {
+        user_id: userId,
+        signature_data_url: signatureDataUrl ?? '',
         updated_at: nowIso,
-      }),
-    );
-    if (updated === 0) {
-      ctx.store.appendRows('TeacherSignatures', [
-        {
-          user_id: userId,
-          signature_data_url: storedValue,
-          updated_at: nowIso,
-        },
-      ]);
-    }
+      },
+    ]);
   };
 
   return {
     getSignatureDirectory(token: string): SignatureDirectory {
       requireAuthenticatedRow(ctx, token);
-      const sheetNames = ctx.store.listSheets();
 
-      let directorSignatureDataUrl: string | null = null;
-      if (sheetNames.includes('Settings')) {
-        const rawDirectorSig =
-          ctx.store
-            .getRows('Settings')
-            .find((r) => r.key === KEY_DIRECTOR_SIGNATURE)?.value ?? '';
-        directorSignatureDataUrl = rawDirectorSig.trim()
-          ? rawDirectorSig.trim()
-          : null;
-      }
+      const rawDirectorSig =
+        ctx.store
+          .getRowsOrEmpty('Settings')
+          .find((r) => r.key === KEY_DIRECTOR_SIGNATURE)?.value ?? '';
+      const directorSignatureDataUrl = rawDirectorSig.trim()
+        ? rawDirectorSig.trim()
+        : null;
 
       const signatureByUserId = new Map<string, string | null>();
-      if (sheetNames.includes('TeacherSignatures')) {
-        for (const row of ctx.store.getRows('TeacherSignatures')) {
-          const uid = row.user_id ?? '';
-          const raw = (row.signature_data_url ?? '').trim();
-          if (uid) {
-            signatureByUserId.set(uid, raw || null);
-          }
+      for (const row of ctx.store.getRowsOrEmpty('TeacherSignatures')) {
+        const uid = row.user_id ?? '';
+        const raw = (row.signature_data_url ?? '').trim();
+        if (uid) {
+          signatureByUserId.set(uid, raw || null);
         }
       }
 
@@ -168,22 +148,13 @@ export function createSignatureService(ctx: ServiceContext) {
         );
         const nowIso = ctx.clock.now().toISOString();
 
-        ctx.store.ensureSheet('Settings', SHEET_HEADERS.Settings);
-        const storedValue = signatureDataUrl ?? '';
-        const updated = ctx.store.updateRows(
-          'Settings',
-          (row) => row.key === KEY_DIRECTOR_SIGNATURE,
-          (row) => ({ ...row, value: storedValue, updated_at: nowIso }),
-        );
-        if (updated === 0) {
-          ctx.store.appendRows('Settings', [
-            {
-              key: KEY_DIRECTOR_SIGNATURE,
-              value: storedValue,
-              updated_at: nowIso,
-            },
-          ]);
-        }
+        ctx.store.upsertRows('Settings', ['key'], [
+          {
+            key: KEY_DIRECTOR_SIGNATURE,
+            value: signatureDataUrl ?? '',
+            updated_at: nowIso,
+          },
+        ]);
 
         appendAuditLog(
           ctx,

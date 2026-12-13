@@ -15,38 +15,14 @@ import {
   type ServiceContext,
 } from './context.js';
 import type { SheetRow } from './sheetStore.js';
-
-export function toStudentRecord(row: SheetRow): StudentRecord {
-  const parsedSeat = Number(row.seat_number ?? '0');
-  return {
-    id: row.student_id ?? '',
-    termId: row.term_id ?? '',
-    studentCode: row.student_code ?? '',
-    fullName: row.full_name ?? '',
-    gradeLevel: row.grade_level ?? '',
-    room: row.room ?? '',
-    seatNumber: Number.isFinite(parsedSeat) ? parsedSeat : 0,
-    status: row.status === 'withdrawn' ? 'withdrawn' : 'active',
-  };
-}
-
-export function sortStudents(a: StudentRecord, b: StudentRecord): number {
-  return (
-    a.gradeLevel.localeCompare(b.gradeLevel, 'th') ||
-    a.room.localeCompare(b.room, 'th', { numeric: true }) ||
-    a.seatNumber - b.seatNumber ||
-    a.studentCode.localeCompare(b.studentCode, 'en', { numeric: true })
-  );
-}
+import {
+  getTermRowOrThrow,
+  loadTermSnapshot,
+  sortStudents,
+  toStudentRecord,
+} from './termSnapshot.js';
 
 export function createStudentRosterService(ctx: ServiceContext) {
-  const ensureTermExists = (termId: string) => {
-    const exists = ctx.store.getRows('Terms').some((t) => t.term_id === termId);
-    if (!exists) {
-      throw new ApiError('NOT_FOUND', 'ไม่พบข้อมูลภาคเรียน');
-    }
-  };
-
   return {
     listStudents(input: ListStudentsInput): StudentRecord[] {
       requireAdminRow(ctx, input.token);
@@ -67,38 +43,16 @@ export function createStudentRosterService(ctx: ServiceContext) {
 
     listAvailableRooms(token: string, termId: string): RoomOption[] {
       requireAuthenticatedRow(ctx, token);
-      ensureTermExists(termId);
-
-      const roomMap = new Map<string, RoomOption>();
-      for (const row of ctx.store.getRows('Students')) {
-        if (row.term_id !== termId) {
-          continue;
-        }
-        const gradeLevel = row.grade_level ?? '';
-        const room = row.room ?? '';
-        const key = `${gradeLevel}::${room}`;
-        const existing = roomMap.get(key) ?? {
-          gradeLevel,
-          room,
-          activeStudentCount: 0,
-        };
-        if (row.status !== 'withdrawn') {
-          existing.activeStudentCount += 1;
-        }
-        roomMap.set(key, existing);
-      }
-
-      return [...roomMap.values()].sort(
-        (a, b) =>
-          a.gradeLevel.localeCompare(b.gradeLevel, 'th') ||
-          a.room.localeCompare(b.room, 'th', { numeric: true }),
-      );
+      return loadTermSnapshot(ctx.store, termId, {
+        includeControls: false,
+        includeStudents: true,
+      }).listRoomOptions();
     },
 
     upsertStudent(input: UpsertStudentInput): StudentRecord {
       return ctx.store.withLock(() => {
         const adminRow = requireAdminRow(ctx, input.token);
-        ensureTermExists(input.termId);
+        getTermRowOrThrow(ctx.store, input.termId);
 
         const studentCode = input.studentCode.trim();
         const fullName = input.fullName.trim();
@@ -201,7 +155,7 @@ export function createStudentRosterService(ctx: ServiceContext) {
     bulkImportStudents(input: BulkImportStudentsInput): BulkImportResult {
       return ctx.store.withLock(() => {
         const adminRow = requireAdminRow(ctx, input.token);
-        ensureTermExists(input.termId);
+        getTermRowOrThrow(ctx.store, input.termId);
 
         if (input.rows.length === 0) {
           throw new ApiError('VALIDATION_ERROR', 'ไม่พบข้อมูลนักเรียนสำหรับนำเข้า');
