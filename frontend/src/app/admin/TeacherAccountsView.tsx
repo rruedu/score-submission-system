@@ -1,35 +1,22 @@
-import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
-import {
-  AUTH_LIMITS,
-  type AccountStatus,
-  type ApiClient,
-  type BulkTeacherRowInput,
-  type TeacherAccountSummary,
+import { useMemo, useState, type FormEvent } from 'react';
+import type {
+  AccountStatus,
+  ApiClient,
+  TeacherAccountSummary,
 } from '@shared/index.js';
 import {
-  downloadTeacherTemplateCsv,
-  downloadTeacherTemplateXlsx,
+  validateTeacherImportRows,
+  type ParsedTeacherPreviewRow,
 } from '../../utils/importTemplates.js';
-import { runWithPopup, showSuccessToast } from '../../utils/popup.js';
-import { parseSpreadsheetFile } from '../../utils/spreadsheet.js';
-import { DownloadIcon } from '../Icons.js';
+import { runWithPopup } from '../../utils/popup.js';
 import { RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
 import { SignaturePadEditor } from '../SignaturePadEditor.js';
-import { getErrorMessage } from '../errors.js';
 import { useCachedQuery } from '../useCachedQuery.js';
+import { BulkImportCard } from './BulkImportCard.js';
 
 interface TeacherAccountsViewProps {
   api: ApiClient;
   token: string;
-}
-
-interface ParsedTeacherPreviewRow {
-  rowNumber: number;
-  username: string;
-  fullName: string;
-  password: string;
-  status: AccountStatus;
-  error: string | null;
 }
 
 export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
@@ -70,8 +57,6 @@ export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
   const [draftSignatureDataUrl, setDraftSignatureDataUrl] = useState<
     string | null
   >(null);
-
-  const [previewRows, setPreviewRows] = useState<ParsedTeacherPreviewRow[]>([]);
 
   const loadTeachers = async (options?: { manual?: boolean }) => {
     setErrorMessage(null);
@@ -212,83 +197,6 @@ export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
     }
   };
 
-  const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) {
-      return;
-    }
-    setErrorMessage(null);
-    setStatusMessage(null);
-
-    try {
-      const parsed = await parseSpreadsheetFile(file);
-      const existingUsernames = new Set(teachers.map((t) => t.username));
-      const seen = new Set<string>();
-
-      const preview: ParsedTeacherPreviewRow[] = parsed.rows.map((row) => {
-        const u = (row.cells.username ?? row.cells['ชื่อผู้ใช้'] ?? '').trim();
-        const f = (row.cells.fullName ?? row.cells.full_name ?? row.cells['ชื่อ-นามสกุล'] ?? '').trim();
-        const p = row.cells.password ?? row.cells['รหัสผ่าน'] ?? '';
-        const rawStatus = (row.cells.status ?? '').toLowerCase();
-        const status: AccountStatus = rawStatus === 'disabled' ? 'disabled' : 'active';
-
-        let error: string | null = null;
-        if (!u || !f) {
-          error = 'ข้อมูลชื่อผู้ใช้หรือชื่อ-นามสกุลไม่ครบ';
-        } else if (p.length < AUTH_LIMITS.MIN_PASSWORD_LENGTH) {
-          error = `รหัสผ่านต้องมีอย่างน้อย ${AUTH_LIMITS.MIN_PASSWORD_LENGTH} ตัวอักษร`;
-        } else if (existingUsernames.has(u)) {
-          error = `ชื่อผู้ใช้ "${u}" ซ้ำกับบัญชีที่มีอยู่`;
-        } else if (seen.has(u)) {
-          error = `ชื่อผู้ใช้ "${u}" ซ้ำกันในไฟล์`;
-        }
-        seen.add(u);
-
-        return {
-          rowNumber: row.rowNumber,
-          username: u,
-          fullName: f,
-          password: p,
-          status,
-          error,
-        };
-      });
-
-      setPreviewRows(preview);
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'ไม่สามารถอ่านไฟล์ได้'));
-    }
-  };
-
-  const validPreviewRows = previewRows.filter((row) => !row.error);
-
-  const handleCommitBulkImport = async () => {
-    if (validPreviewRows.length === 0) {
-      return;
-    }
-    setErrorMessage(null);
-    setStatusMessage(null);
-    const rows: BulkTeacherRowInput[] = validPreviewRows.map((row) => ({
-      username: row.username,
-      fullName: row.fullName,
-      password: row.password,
-      status: row.status,
-    }));
-    const res = await runWithPopup({
-      loadingTitle: 'กำลังนำเข้าบัญชีครู...',
-      errorFallback: 'นำเข้าบัญชีครูไม่สำเร็จ',
-      onError: setErrorMessage,
-      task: () => api.bulkImportTeachers({ token, rows }),
-    });
-    if (res) {
-      setPreviewRows([]);
-      const msg = `นำเข้าบัญชีครูสำเร็จ ${res.importedCount} บัญชี`;
-      setStatusMessage(msg);
-      showSuccessToast(msg);
-      await loadTeachers();
-    }
-  };
-
   return (
     <div className="stack">
       <section className="card">
@@ -349,87 +257,42 @@ export function TeacherAccountsView({ api, token }: TeacherAccountsViewProps) {
         </form>
       </section>
 
-      <section className="card">
-        <div className="row-between">
-          <div>
-            <h3>นำเข้าบัญชีครูแบบไฟล์ (.xlsx / .csv)</h3>
-            <p className="subtitle">
-              คอลัมน์ที่รองรับ: <code>username</code>, <code>fullName</code>,{' '}
-              <code>password</code>
-            </p>
-          </div>
-          <div className="row-actions">
-            <button
-              type="button"
-              className="btn-secondary btn-compact"
-              onClick={() => {
-                downloadTeacherTemplateXlsx();
-                showSuccessToast('ดาวน์โหลดไฟล์ตัวอย่าง (.xlsx) เรียบร้อยแล้ว');
-              }}
-            >
-              <DownloadIcon className="ui-icon-sm" />
-              <span>ดาวน์โหลดไฟล์ตัวอย่าง (.xlsx)</span>
-            </button>
-            <button
-              type="button"
-              className="btn-secondary btn-compact"
-              onClick={() => {
-                downloadTeacherTemplateCsv();
-                showSuccessToast('ดาวน์โหลดไฟล์ตัวอย่าง (.csv) เรียบร้อยแล้ว');
-              }}
-            >
-              <DownloadIcon className="ui-icon-sm" />
-              <span>ดาวน์โหลดไฟล์ตัวอย่าง (.csv)</span>
-            </button>
-          </div>
-        </div>
-        <label className="field">
-          <span>นำเข้าไฟล์บัญชีครู (.xlsx / .csv)</span>
-          <input type="file" accept=".xlsx,.csv" onChange={handleFileChange} />
-        </label>
-
-        {previewRows.length > 0 && (
-          <div className="stack" style={{ marginTop: '1rem' }}>
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>แถว</th>
-                  <th>ชื่อผู้ใช้</th>
-                  <th>ชื่อ-นามสกุล</th>
-                  <th>ผลการตรวจสอบ</th>
-                </tr>
-              </thead>
-              <tbody>
-                {previewRows.map((row) => (
-                  <tr key={row.rowNumber} className={row.error ? 'row-error' : ''}>
-                    <td>{row.rowNumber}</td>
-                    <td>{row.username}</td>
-                    <td>{row.fullName}</td>
-                    <td>{row.error ?? 'พร้อมนำเข้า'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="row-actions">
-              <button
-                type="button"
-                className="btn-primary"
-                disabled={validPreviewRows.length === 0}
-                onClick={() => void handleCommitBulkImport()}
-              >
-                ยืนยันนำเข้าบัญชีครู
-              </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => setPreviewRows([])}
-              >
-                ยกเลิกพรีวิว
-              </button>
-            </div>
-          </div>
-        )}
-      </section>
+      <BulkImportCard<ParsedTeacherPreviewRow>
+        title="นำเข้าบัญชีครูแบบไฟล์ (.xlsx / .csv)"
+        supportedColumns={['username', 'fullName', 'password']}
+        templateKind="teachers"
+        fileInputLabel="นำเข้าไฟล์บัญชีครู (.xlsx / .csv)"
+        readErrorFallback="ไม่สามารถอ่านไฟล์ได้"
+        previewColumns={[
+          { header: 'ชื่อผู้ใช้', render: (row) => row.username },
+          { header: 'ชื่อ-นามสกุล', render: (row) => row.fullName },
+        ]}
+        resultColumnLabel="ผลการตรวจสอบ"
+        confirmLabel="ยืนยันนำเข้าบัญชีครู"
+        loadingTitle="กำลังนำเข้าบัญชีครู..."
+        commitErrorFallback="นำเข้าบัญชีครูไม่สำเร็จ"
+        formatSuccessMessage={(count) => `นำเข้าบัญชีครูสำเร็จ ${count} บัญชี`}
+        parseRows={(rows) =>
+          validateTeacherImportRows(
+            rows,
+            new Set(teachers.map((t) => t.username)),
+          )
+        }
+        onCommit={(validRows) =>
+          api.bulkImportTeachers({
+            token,
+            rows: validRows.map((row) => ({
+              username: row.username,
+              fullName: row.fullName,
+              password: row.password,
+              status: row.status,
+            })),
+          })
+        }
+        onError={setErrorMessage}
+        onStatus={setStatusMessage}
+        onImported={() => loadTeachers()}
+      />
 
       <section className="card">
         <h3>รายชื่อบัญชีครูทั้งหมด ({teachers.length})</h3>

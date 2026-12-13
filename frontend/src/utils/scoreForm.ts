@@ -6,10 +6,10 @@ import {
   type TeachingAssignmentDetail,
 } from '@shared/index.js';
 import {
-  createCsvWithBom,
-  createXlsxBytes,
+  downloadCsvFile,
+  downloadXlsxWorkbook,
   parseSpreadsheetMatrix,
-  triggerFileDownload,
+  sanitizeFilenameSegment,
 } from './spreadsheet.js';
 
 export function buildScoreFormRows(
@@ -51,23 +51,19 @@ export function buildScoreFormRows(
 
 export function downloadScoreFormXlsx(detail: TeachingAssignmentDetail): void {
   const rows = buildScoreFormRows(detail);
-  const bytes = createXlsxBytes([{ name: 'ScoreForm', rows }]);
-  const safeCode = detail.assignment.subjectCode.replace(/[^\w\u0E00-\u0E7F-]/g, '_');
-  triggerFileDownload(
+  const safeCode = sanitizeFilenameSegment(detail.assignment.subjectCode);
+  downloadXlsxWorkbook(
     `score-form-${safeCode}-${detail.assignment.gradeLevel}-${detail.assignment.room}.xlsx`,
-    bytes as BlobPart,
-    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    [{ name: 'ScoreForm', rows }],
   );
 }
 
 export function downloadScoreFormCsv(detail: TeachingAssignmentDetail): void {
   const rows = buildScoreFormRows(detail);
-  const csv = createCsvWithBom(rows);
-  const safeCode = detail.assignment.subjectCode.replace(/[^\w\u0E00-\u0E7F-]/g, '_');
-  triggerFileDownload(
+  const safeCode = sanitizeFilenameSegment(detail.assignment.subjectCode);
+  downloadCsvFile(
     `score-form-${safeCode}-${detail.assignment.gradeLevel}-${detail.assignment.room}.csv`,
-    csv,
-    'text/csv;charset=utf-8',
+    rows,
   );
 }
 

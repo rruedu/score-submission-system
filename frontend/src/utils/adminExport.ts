@@ -5,7 +5,10 @@ import {
   type TeachingAssignmentDetail,
 } from '@shared/index.js';
 import { sumVisibleScores } from './scoreSummary.js';
-import { createXlsxBytes, triggerFileDownload } from './spreadsheet.js';
+import {
+  downloadXlsxWorkbook,
+  sanitizeFilenameSegment,
+} from './spreadsheet.js';
 
 export interface ExportSheetDef {
   name: string;
@@ -90,26 +93,21 @@ export function buildConsolidatedExportSheets(
 export function downloadSingleAssignmentXlsx(
   detail: TeachingAssignmentDetail,
 ): void {
-  const bytes = createXlsxBytes([
-    {
-      name: detail.assignment.subjectCode.slice(0, 31) || 'Scores',
-      rows: buildSingleAssignmentExportRows(detail),
-    },
-  ]);
-  const safeCode = detail.assignment.subjectCode.replace(/[^\w\u0E00-\u0E7F-]/g, '_');
-  triggerFileDownload(
+  const safeCode = sanitizeFilenameSegment(detail.assignment.subjectCode);
+  downloadXlsxWorkbook(
     `export-${safeCode}-${detail.assignment.gradeLevel}-${detail.assignment.room}.xlsx`,
-    bytes as BlobPart,
-    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    [
+      {
+        name: detail.assignment.subjectCode.slice(0, 31) || 'Scores',
+        rows: buildSingleAssignmentExportRows(detail),
+      },
+    ],
   );
 }
 
 export function downloadConsolidatedXlsx(data: ConsolidatedExportData): void {
-  const sheets = buildConsolidatedExportSheets(data);
-  const bytes = createXlsxBytes(sheets);
-  triggerFileDownload(
+  downloadXlsxWorkbook(
     `export-consolidated-${data.gradeLevel}-${data.room}.xlsx`,
-    bytes as BlobPart,
-    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buildConsolidatedExportSheets(data),
   );
 }

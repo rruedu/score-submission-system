@@ -75,8 +75,21 @@ export async function parseSpreadsheetFile(
   return { headers, rows };
 }
 
+export const XLSX_MIME =
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+export const CSV_MIME = 'text/csv;charset=utf-8';
+
+export interface SpreadsheetSheetInput {
+  name: string;
+  rows: readonly (readonly (string | number)[])[];
+}
+
+export function sanitizeFilenameSegment(value: string): string {
+  return value.replace(/[^\w\u0E00-\u0E7F-]/g, '_');
+}
+
 export function createXlsxBytes(
-  sheets: readonly { name: string; rows: readonly (readonly (string | number)[])[] }[],
+  sheets: readonly SpreadsheetSheetInput[],
 ): Uint8Array {
   const workbook = XLSX.utils.book_new();
   for (const sheetDef of sheets) {
@@ -121,4 +134,20 @@ export function triggerFileDownload(
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+}
+
+export function downloadXlsxWorkbook(
+  filename: string,
+  sheets: readonly SpreadsheetSheetInput[],
+): void {
+  const bytes = createXlsxBytes(sheets);
+  triggerFileDownload(filename, bytes as BlobPart, XLSX_MIME);
+}
+
+export function downloadCsvFile(
+  filename: string,
+  rows: readonly (readonly (string | number)[])[],
+): void {
+  const csv = createCsvWithBom(rows);
+  triggerFileDownload(filename, csv, CSV_MIME);
 }

@@ -1,42 +1,19 @@
+import { useMemo, useState, type FormEvent } from 'react';
+import type { ApiClient, StudentRecord } from '@shared/index.js';
 import {
-  useMemo,
-  useState,
-  type ChangeEvent,
-  type FormEvent,
-} from 'react';
-import type {
-  ApiClient,
-  BulkStudentRowInput,
-  StudentRecord,
-  StudentStatus,
-} from '@shared/index.js';
-import {
-  downloadStudentTemplateCsv,
-  downloadStudentTemplateXlsx,
+  validateStudentImportRows,
+  type ParsedStudentPreviewRow,
 } from '../../utils/importTemplates.js';
-import { runWithPopup, showSuccessToast } from '../../utils/popup.js';
-import { parseSpreadsheetFile } from '../../utils/spreadsheet.js';
-import { DownloadIcon } from '../Icons.js';
+import { runWithPopup } from '../../utils/popup.js';
 import { LoadingCard, RefreshButton, RefreshingPill } from '../LoadingFeedback.js';
-import { getErrorMessage } from '../errors.js';
 import { useAcademicTerms } from '../useAcademicTerms.js';
 import { useCachedQuery } from '../useCachedQuery.js';
+import { BulkImportCard } from './BulkImportCard.js';
 
 interface StudentRosterViewProps {
   api: ApiClient;
   token: string;
   onGoToTerms?: () => void;
-}
-
-interface ParsedStudentPreviewRow {
-  rowNumber: number;
-  studentCode: string;
-  fullName: string;
-  gradeLevel: string;
-  room: string;
-  seatNumber: number;
-  status: StudentStatus;
-  error: string | null;
 }
 
 export function StudentRosterView({
@@ -84,8 +61,6 @@ export function StudentRosterView({
   const [editGradeLevel, setEditGradeLevel] = useState('');
   const [editRoom, setEditRoom] = useState('');
   const [editSeatNumber, setEditSeatNumber] = useState('');
-
-  const [previewRows, setPreviewRows] = useState<ParsedStudentPreviewRow[]>([]);
 
   const loadStudents = studentsQuery.reload;
 
@@ -201,96 +176,6 @@ export function StudentRosterView({
         }),
     });
     if (updated) {
-      await loadStudents();
-    }
-  };
-
-  const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) {
-      return;
-    }
-    setErrorMessage(null);
-    setStatusMessage(null);
-
-    try {
-      const parsed = await parseSpreadsheetFile(file);
-      const existingCodes = new Set(allStudents.map((s) => s.studentCode));
-      const seen = new Set<string>();
-
-      const preview: ParsedStudentPreviewRow[] = parsed.rows.map((row) => {
-        const code = (row.cells.studentCode ?? row.cells['รหัสนักเรียน'] ?? '').trim();
-        const name = (row.cells.fullName ?? row.cells['ชื่อ-นามสกุล'] ?? '').trim();
-        const grade = (row.cells.gradeLevel ?? row.cells['ระดับชั้น'] ?? '').trim();
-        const rm = (row.cells.room ?? row.cells['ห้อง'] ?? '').trim();
-        const seatRaw = row.cells.seatNumber ?? row.cells['เลขที่'] ?? '0';
-        const seat = Number(seatRaw);
-        const rawStatus = (row.cells.status ?? '').toLowerCase();
-        const status: StudentStatus =
-          rawStatus === 'withdrawn' ? 'withdrawn' : 'active';
-
-        let error: string | null = null;
-        if (!code || !name || !grade || !rm) {
-          error = 'ข้อมูลรหัส/ชื่อ/ชั้น/ห้องไม่ครบถ้วน';
-        } else if (!Number.isFinite(seat) || seat < 0) {
-          error = 'เลขที่ไม่ถูกต้อง';
-        } else if (existingCodes.has(code)) {
-          error = `รหัสนักเรียน "${code}" ซ้ำในภาคเรียนนี้`;
-        } else if (seen.has(code)) {
-          error = `รหัสนักเรียน "${code}" ซ้ำกันในไฟล์`;
-        }
-        seen.add(code);
-
-        return {
-          rowNumber: row.rowNumber,
-          studentCode: code,
-          fullName: name,
-          gradeLevel: grade,
-          room: rm,
-          seatNumber: Number.isFinite(seat) ? seat : 0,
-          status,
-          error,
-        };
-      });
-
-      setPreviewRows(preview);
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'ไม่สามารถอ่านไฟล์ทะเบียนนักเรียนได้'));
-    }
-  };
-
-  const validPreviewRows = previewRows.filter((r) => !r.error);
-
-  const handleCommitBulkImport = async () => {
-    if (!selectedTermId || validPreviewRows.length === 0) {
-      return;
-    }
-    setErrorMessage(null);
-    setStatusMessage(null);
-    const rows: BulkStudentRowInput[] = validPreviewRows.map((r) => ({
-      studentCode: r.studentCode,
-      fullName: r.fullName,
-      gradeLevel: r.gradeLevel,
-      room: r.room,
-      seatNumber: r.seatNumber,
-      status: r.status,
-    }));
-    const res = await runWithPopup({
-      loadingTitle: 'กำลังนำเข้าข้อมูลนักเรียน...',
-      errorFallback: 'นำเข้านักเรียนไม่สำเร็จ',
-      onError: setErrorMessage,
-      task: () =>
-        api.bulkImportStudents({
-          token,
-          termId: selectedTermId,
-          rows,
-        }),
-    });
-    if (res) {
-      setPreviewRows([]);
-      const msg = `นำเข้านักเรียนสำเร็จ ${res.importedCount} คน`;
-      setStatusMessage(msg);
-      showSuccessToast(msg);
       await loadStudents();
     }
   };
@@ -431,93 +316,57 @@ export function StudentRosterView({
         </form>
       </section>
 
-      <section className="card">
-        <div className="row-between">
-          <div>
-            <h3>นำเข้านักเรียนแบบไฟล์ (.xlsx / .csv)</h3>
-            <p className="subtitle">
-              คอลัมน์ที่รองรับ: <code>studentCode</code>, <code>fullName</code>,{' '}
-              <code>gradeLevel</code>, <code>room</code>, <code>seatNumber</code>
-            </p>
-          </div>
-          <div className="row-actions">
-            <button
-              type="button"
-              className="btn-secondary btn-compact"
-              onClick={() => {
-                downloadStudentTemplateXlsx();
-                showSuccessToast('ดาวน์โหลดไฟล์ตัวอย่าง (.xlsx) เรียบร้อยแล้ว');
-              }}
-            >
-              <DownloadIcon className="ui-icon-sm" />
-              <span>ดาวน์โหลดไฟล์ตัวอย่าง (.xlsx)</span>
-            </button>
-            <button
-              type="button"
-              className="btn-secondary btn-compact"
-              onClick={() => {
-                downloadStudentTemplateCsv();
-                showSuccessToast('ดาวน์โหลดไฟล์ตัวอย่าง (.csv) เรียบร้อยแล้ว');
-              }}
-            >
-              <DownloadIcon className="ui-icon-sm" />
-              <span>ดาวน์โหลดไฟล์ตัวอย่าง (.csv)</span>
-            </button>
-          </div>
-        </div>
-        <label className="field">
-          <span>นำเข้าไฟล์ข้อมูลนักเรียน (.xlsx / .csv)</span>
-          <input type="file" accept=".xlsx,.csv" onChange={handleFileChange} />
-        </label>
-
-        {previewRows.length > 0 && (
-          <div className="stack" style={{ marginTop: '1rem' }}>
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>แถว</th>
-                  <th>รหัส</th>
-                  <th>ชื่อ-นามสกุล</th>
-                  <th>ชั้น/ห้อง</th>
-                  <th>เลขที่</th>
-                  <th>ผลตรวจ</th>
-                </tr>
-              </thead>
-              <tbody>
-                {previewRows.map((row) => (
-                  <tr key={row.rowNumber} className={row.error ? 'row-error' : ''}>
-                    <td>{row.rowNumber}</td>
-                    <td>{row.studentCode}</td>
-                    <td>{row.fullName}</td>
-                    <td>
-                      {row.gradeLevel}/{row.room}
-                    </td>
-                    <td>{row.seatNumber}</td>
-                    <td>{row.error ?? 'พร้อมนำเข้า'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="row-actions">
-              <button
-                type="button"
-                className="btn-primary"
-                disabled={validPreviewRows.length === 0}
-                onClick={() => void handleCommitBulkImport()}
-              >
-                ยืนยันนำเข้านักเรียน
-              </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => setPreviewRows([])}
-              >
-                ยกเลิกพรีวิว
-              </button>
-            </div>
-          </div>
-        )}
-      </section>
+      <BulkImportCard<ParsedStudentPreviewRow>
+        title="นำเข้านักเรียนแบบไฟล์ (.xlsx / .csv)"
+        supportedColumns={[
+          'studentCode',
+          'fullName',
+          'gradeLevel',
+          'room',
+          'seatNumber',
+        ]}
+        templateKind="students"
+        fileInputLabel="นำเข้าไฟล์ข้อมูลนักเรียน (.xlsx / .csv)"
+        readErrorFallback="ไม่สามารถอ่านไฟล์ทะเบียนนักเรียนได้"
+        previewColumns={[
+          { header: 'รหัส', render: (row) => row.studentCode },
+          { header: 'ชื่อ-นามสกุล', render: (row) => row.fullName },
+          {
+            header: 'ชั้น/ห้อง',
+            render: (row) => `${row.gradeLevel}/${row.room}`,
+          },
+          { header: 'เลขที่', render: (row) => row.seatNumber },
+        ]}
+        resultColumnLabel="ผลตรวจ"
+        confirmLabel="ยืนยันนำเข้านักเรียน"
+        loadingTitle="กำลังนำเข้าข้อมูลนักเรียน..."
+        commitErrorFallback="นำเข้านักเรียนไม่สำเร็จ"
+        formatSuccessMessage={(count) => `นำเข้านักเรียนสำเร็จ ${count} คน`}
+        canCommit={Boolean(selectedTermId)}
+        parseRows={(rows) =>
+          validateStudentImportRows(
+            rows,
+            new Set(allStudents.map((s) => s.studentCode)),
+          )
+        }
+        onCommit={(validRows) =>
+          api.bulkImportStudents({
+            token,
+            termId: selectedTermId,
+            rows: validRows.map((r) => ({
+              studentCode: r.studentCode,
+              fullName: r.fullName,
+              gradeLevel: r.gradeLevel,
+              room: r.room,
+              seatNumber: r.seatNumber,
+              status: r.status,
+            })),
+          })
+        }
+        onError={setErrorMessage}
+        onStatus={setStatusMessage}
+        onImported={() => loadStudents()}
+      />
 
       <section className="card">
         <div className="row-between">
