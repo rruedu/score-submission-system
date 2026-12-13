@@ -171,7 +171,8 @@ function normalizeOptions(
       ? { fetchImpl: fetchOrOptions }
       : (fetchOrOptions ?? {});
   return {
-    fetchImpl: opts.fetchImpl ?? fetch,
+    fetchImpl:
+      opts.fetchImpl ?? ((input, init) => globalThis.fetch(input, init)),
     maxRetries: Math.floor(
       safeNonNegativeNumber(opts.maxRetries, DEFAULT_MAX_RETRIES),
     ),
@@ -241,8 +242,16 @@ function createHttpTransportWithChannel(
   webAppUrl: string,
   fetchOrOptions?: typeof fetch | HttpTransportOptions,
 ): { transport: ActionTransport; channel: RetryChannel } {
-  const opts = normalizeOptions(fetchOrOptions);
-  const channel = createRetryChannel(opts.onRetryStateChange);
+  const {
+    fetchImpl,
+    maxRetries,
+    baseDelayMs,
+    maxDelayMs,
+    delayImpl,
+    randomImpl,
+    onRetryStateChange,
+  } = normalizeOptions(fetchOrOptions);
+  const channel = createRetryChannel(onRetryStateChange);
   let nextInvocationId = 1;
 
   const transport: ActionTransport = {
@@ -257,7 +266,7 @@ function createHttpTransportWithChannel(
           let transientStatus: number | undefined;
 
           try {
-            const response = await opts.fetchImpl(webAppUrl, {
+            const response = await fetchImpl(webAppUrl, {
               method: 'POST',
               headers: {
                 'Content-Type': 'text/plain;charset=utf-8',
@@ -308,7 +317,7 @@ function createHttpTransportWithChannel(
 
           const effectiveReason = transientReason ?? 'network';
           if (
-            attempt >= opts.maxRetries ||
+            attempt >= maxRetries ||
             !canRetryAction(action, effectiveReason)
           ) {
             throw buildExhaustedError(effectiveReason, transientStatus);
@@ -317,18 +326,18 @@ function createHttpTransportWithChannel(
           const retryAttempt = attempt + 1;
           const delayMs = computeBackoffDelayMs(
             retryAttempt,
-            opts.baseDelayMs,
-            opts.maxDelayMs,
-            opts.randomImpl,
+            baseDelayMs,
+            maxDelayMs,
+            randomImpl,
           );
           updateChannelState(channel, invocationId, {
             action: String(action),
             attempt: retryAttempt,
-            maxRetries: opts.maxRetries,
+            maxRetries,
             delayMs,
             reason: effectiveReason,
           });
-          await opts.delayImpl(delayMs);
+          await delayImpl(delayMs);
         }
       } finally {
         updateChannelState(channel, invocationId, null);

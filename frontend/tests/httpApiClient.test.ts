@@ -315,4 +315,36 @@ describe('createHttpApiClient', () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it('invokes fetch without binding it to the options object (prevents browser Illegal invocation)', async () => {
+    function strictBrowserFetch(
+      this: unknown,
+    ): Promise<Response> {
+      if (this !== undefined && this !== globalThis) {
+        throw new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation");
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            data: {
+              schoolName: 'โรงเรียนทดสอบ',
+              logoDataUrl: null,
+              directorName: '',
+              directorTitle: 'ผู้อำนวยการสถานศึกษา',
+            },
+          }),
+          { status: 200 },
+        ),
+      );
+    }
+
+    const api = createHttpApiClient(
+      'https://script.google.com/macros/s/demo/exec',
+      { fetchImpl: strictBrowserFetch as typeof fetch },
+    );
+
+    const profile = await api.getSchoolProfile();
+    expect(profile.schoolName).toBe('โรงเรียนทดสอบ');
+  });
 });
