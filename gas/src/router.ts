@@ -54,6 +54,7 @@ const ACTION_HANDLERS: ActionHandlerMap = {
 
   listTeachingAssignments: (b, p) => b.listTeachingAssignments(p.token, p.termId),
   createTeachingAssignment: (b, p) => b.createTeachingAssignment(p),
+  createTeachingAssignments: (b, p) => b.createTeachingAssignments(p),
   updateTeachingAssignment: (b, p) => b.updateTeachingAssignment(p),
   getTeachingAssignmentDetail: (b, p) =>
     b.getTeachingAssignmentDetail(p.token, p.assignmentId),

@@ -263,4 +263,125 @@ describe('Teaching Assignment Setup and Dynamic Student Roster', () => {
     expect(validUpdate.subjectCode).toBe('ว21101-A');
     expect(validUpdate.maxScores.post_midterm).toBe(30);
   });
+
+  it('creates multi-room Teaching Assignments atomically and prevents per-teacher duplicate subjectCode in the same room (case-insensitive)', () => {
+    const { store, backend, adminToken, teacher1Token, teacher2Token, termId } =
+      setupScenario();
+
+    backend.upsertStudent({
+      token: adminToken,
+      termId,
+      studentCode: '69010',
+      fullName: 'นักเรียน ห้อง 2',
+      gradeLevel: 'ม.1',
+      room: '2',
+      seatNumber: 1,
+      status: 'active',
+    });
+    backend.upsertStudent({
+      token: adminToken,
+      termId,
+      studentCode: '69020',
+      fullName: 'นักเรียน ม.2',
+      gradeLevel: 'ม.2',
+      room: '1',
+      seatNumber: 1,
+      status: 'active',
+    });
+
+    const maxScores = {
+      pre_midterm: 25,
+      midterm: 20,
+      post_midterm: 25,
+      final: 30,
+    };
+
+    // Rejects empty rooms list
+    expect(() =>
+      backend.createTeachingAssignments({
+        token: teacher1Token,
+        termId,
+        rooms: [],
+        subjectCode: 'e21101',
+        subjectName: 'ภาษาอังกฤษ 1',
+        maxScores,
+      }),
+    ).toThrowError(expect.objectContaining({ code: 'VALIDATION_ERROR' }));
+
+    // Batch-creates 2 rooms in one atomic call
+    const created = backend.createTeachingAssignments({
+      token: teacher1Token,
+      termId,
+      rooms: [
+        { gradeLevel: 'ม.1', room: '1' },
+        { gradeLevel: 'ม.1', room: '2' },
+      ],
+      subjectCode: 'e21101',
+      subjectName: 'ภาษาอังกฤษ 1',
+      maxScores,
+    });
+    expect(created).toHaveLength(2);
+    expect(created.map((a) => `${a.gradeLevel}/${a.room}`)).toEqual([
+      'ม.1/1',
+      'ม.1/2',
+    ]);
+
+    // Case-insensitive duplicate in ANY room rejects atomically (ม.2/1 must NOT be partially created!)
+    expect(() =>
+      backend.createTeachingAssignments({
+        token: teacher1Token,
+        termId,
+        rooms: [
+          { gradeLevel: 'ม.2', room: '1' },
+          { gradeLevel: 'ม.1', room: '1' },
+        ],
+        subjectCode: 'E21101',
+        subjectName: 'ภาษาอังกฤษ 1',
+        maxScores,
+      }),
+    ).toThrowError(expect.objectContaining({ code: 'CONFLICT' }));
+    expect(store.getRows('TeachingAssignments')).toHaveLength(2);
+
+    // Different teacher CAN create the same subjectCode in ม.1/1 (co-teaching allowed)
+    const coTaught = backend.createTeachingAssignment({
+      token: teacher2Token,
+      termId,
+      gradeLevel: 'ม.1',
+      room: '1',
+      subjectCode: 'E21101',
+      subjectName: 'ภาษาอังกฤษ 1',
+      maxScores,
+    });
+    expect(coTaught.teacherId).not.toBe(created[0]?.teacherId);
+
+    // Updating another assignment's subjectCode to collide with existing room assignment throws CONFLICT
+    const otherSubject = backend.createTeachingAssignment({
+      token: teacher1Token,
+      termId,
+      gradeLevel: 'ม.1',
+      room: '1',
+      subjectCode: 'e21102',
+      subjectName: 'ภาษาอังกฤษเสริม',
+      maxScores,
+    });
+    expect(() =>
+      backend.updateTeachingAssignment({
+        token: teacher1Token,
+        assignmentId: otherSubject.id,
+        subjectCode: 'E21101',
+        subjectName: 'ภาษาอังกฤษ 1',
+        maxScores,
+      }),
+    ).toThrowError(expect.objectContaining({ code: 'CONFLICT' }));
+
+    // Re-casing its own subjectCode is allowed
+    const recased = backend.updateTeachingAssignment({
+      token: teacher1Token,
+      assignmentId: otherSubject.id,
+      subjectCode: 'E21102',
+      subjectName: 'ภาษาอังกฤษเสริม',
+      maxScores,
+    });
+    expect(recased.subjectCode).toBe('E21102');
+  });
 });

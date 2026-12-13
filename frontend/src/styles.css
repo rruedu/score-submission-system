@@ -1313,6 +1313,98 @@ body {
   }
 }
 
+/* Multi-Room Teaching Assignment Picker & Subject Grouping */
+.room-picker-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.95rem 1.05rem;
+  border-radius: 1rem;
+  border: 1px solid var(--border-soft);
+  background: #fcfaff;
+}
+
+.room-grade-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: 0.85rem;
+  border: 1px solid var(--border-soft);
+  background: #ffffff;
+}
+
+.room-grade-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.room-grade-label {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--purple-700);
+}
+
+.room-chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.room-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.42rem 0.72rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--border-input);
+  background: #ffffff;
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: var(--text-main);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.room-chip:hover:not(.room-chip-disabled) {
+  border-color: var(--purple-600);
+  background: #faf5ff;
+}
+
+.room-chip-selected {
+  border-color: var(--purple-600);
+  background: #f3e8ff;
+  color: var(--purple-700);
+  box-shadow: 0 0 0 2px rgba(147, 51, 234, 0.12);
+}
+
+.room-chip-disabled {
+  opacity: 0.65;
+  background: #f8fafc;
+  cursor: not-allowed;
+}
+
+.subject-group-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  padding: 1rem 1.05rem;
+  border-radius: 1.05rem;
+  border: 1px solid var(--border-soft);
+  background: #fcfaff;
+}
+
+.subject-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
 @media print {
   @page {
     size: A4 portrait;

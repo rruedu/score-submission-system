@@ -104,11 +104,25 @@ export interface BulkImportStudentsInput {
   rows: readonly BulkStudentRowInput[];
 }
 
+export interface RoomTarget {
+  gradeLevel: string;
+  room: string;
+}
+
 export interface CreateTeachingAssignmentInput {
   token: string;
   termId: string;
   gradeLevel: string;
   room: string;
+  subjectCode: string;
+  subjectName: string;
+  maxScores: MaxScoresByPeriod;
+}
+
+export interface CreateTeachingAssignmentsInput {
+  token: string;
+  termId: string;
+  rooms: readonly RoomTarget[];
   subjectCode: string;
   subjectName: string;
   maxScores: MaxScoresByPeriod;
@@ -214,6 +228,9 @@ export interface ApiClient {
   createTeachingAssignment(
     input: CreateTeachingAssignmentInput,
   ): Promise<TeachingAssignmentSummary>;
+  createTeachingAssignments(
+    input: CreateTeachingAssignmentsInput,
+  ): Promise<TeachingAssignmentSummary[]>;
   updateTeachingAssignment(
     input: UpdateTeachingAssignmentInput,
   ): Promise<TeachingAssignmentSummary>;

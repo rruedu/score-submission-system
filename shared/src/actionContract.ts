@@ -5,12 +5,14 @@ import type {
   ChangePasswordInput,
   CreateTeacherInput,
   CreateTeachingAssignmentInput,
+  CreateTeachingAssignmentsInput,
   CreateTermInput,
   GetConsolidatedExportInput,
   GetRoomScoreReportInput,
   ListStudentsInput,
   LoginInput,
   ResetTeacherPasswordInput,
+  RoomTarget,
   SaveScoreBatchInput,
   ScoreCellUpdate,
   SetActiveTermInput,
@@ -97,6 +99,10 @@ export interface ActionContractMap {
   createTeachingAssignment: {
     payload: CreateTeachingAssignmentInput;
     result: TeachingAssignmentSummary;
+  };
+  createTeachingAssignments: {
+    payload: CreateTeachingAssignmentsInput;
+    result: TeachingAssignmentSummary[];
   };
   updateTeachingAssignment: {
     payload: UpdateTeachingAssignmentInput;
@@ -269,6 +275,27 @@ function requireMaxScores(
     result[periodKey] = num;
   }
   return result;
+}
+
+function requireRoomTargets(
+  payload: Record<string, unknown>,
+  key: string,
+): RoomTarget[] {
+  const raw = payload[key];
+  if (!Array.isArray(raw)) {
+    validationError(key);
+  }
+  return raw.map((item, idx) => {
+    if (!isPlainObject(item)) {
+      validationError(`${key}[${idx}]`);
+    }
+    const gradeLevel = item.gradeLevel;
+    const room = item.room;
+    if (typeof gradeLevel !== 'string' || typeof room !== 'string') {
+      validationError(`${key}[${idx}]`);
+    }
+    return { gradeLevel, room };
+  });
 }
 
 function requireScoreUpdates(
@@ -487,6 +514,14 @@ export const ACTION_DECODERS: ActionDecoderMap = {
     subjectName: requireString(p, 'subjectName'),
     maxScores: requireMaxScores(p, 'maxScores'),
   }),
+  createTeachingAssignments: (p) => ({
+    token: requireString(p, 'token'),
+    termId: requireString(p, 'termId'),
+    rooms: requireRoomTargets(p, 'rooms'),
+    subjectCode: requireString(p, 'subjectCode'),
+    subjectName: requireString(p, 'subjectName'),
+    maxScores: requireMaxScores(p, 'maxScores'),
+  }),
   updateTeachingAssignment: (p) => ({
     token: requireString(p, 'token'),
     assignmentId: requireString(p, 'assignmentId'),
@@ -594,6 +629,8 @@ export function createApiClient(transport: ActionTransport): ApiClient {
       transport.invoke('listTeachingAssignments', { token, termId }),
     createTeachingAssignment: (input) =>
       transport.invoke('createTeachingAssignment', input),
+    createTeachingAssignments: (input) =>
+      transport.invoke('createTeachingAssignments', input),
     updateTeachingAssignment: (input) =>
       transport.invoke('updateTeachingAssignment', input),
     getTeachingAssignmentDetail: (token, assignmentId) =>

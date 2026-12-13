@@ -4,6 +4,7 @@ import {
   GRADING_PERIOD_ORDER,
   type AccountRole,
   type CreateTeachingAssignmentInput,
+  type CreateTeachingAssignmentsInput,
   type GradingPeriodKey,
   type MaxScoresByPeriod,
   type SaveScoreBatchInput,
@@ -27,7 +28,12 @@ import {
   parseSubmissionStatuses,
   parseSubmittedAtMap,
   resolveEffectivePeriodStatus,
+  roomKey,
 } from './termSnapshot.js';
+
+function normalizeSubjectCode(code: string): string {
+  return code.trim().toLowerCase();
+}
 
 function validateMaxScoresSum(maxScores: MaxScoresByPeriod): void {
   let sum = 0;
@@ -76,6 +82,143 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
     return { accountRow, assignmentRow };
   };
 
+  const createAssignmentsBatch = (
+    input: CreateTeachingAssignmentsInput,
+  ): TeachingAssignmentSummary[] =>
+    ctx.store.withLock(() => {
+      const accountRow = requireAuthenticatedRow(ctx, input.token);
+      if (accountRow.role !== 'teacher') {
+        throw new ApiError('FORBIDDEN', 'เฉพาะครูเท่านั้นที่สร้างรายวิชาที่สอนได้');
+      }
+
+      const subjectCode = input.subjectCode.trim();
+      const subjectName = input.subjectName.trim();
+
+      const snapshot = loadTermSnapshot(ctx.store, input.termId, {
+        includeStudents: true,
+        includeTeachers: true,
+        includeAssignments: true,
+      });
+      if (!snapshot.isActive) {
+        throw new ApiError(
+          'VALIDATION_ERROR',
+          'สามารถสร้างรายวิชาที่สอนได้เฉพาะในภาคเรียนปัจจุบันเท่านั้น',
+        );
+      }
+
+      if (!subjectCode || !subjectName) {
+        throw new ApiError(
+          'VALIDATION_ERROR',
+          'กรุณากรอกระดับชั้น ห้อง รหัสวิชา และชื่อวิชาให้ครบถ้วน',
+        );
+      }
+      if (input.rooms.length === 0) {
+        throw new ApiError(
+          'VALIDATION_ERROR',
+          'กรุณาเลือกอย่างน้อย 1 ห้องเรียน',
+        );
+      }
+
+      const normalizedRooms = input.rooms.map((target) => ({
+        gradeLevel: target.gradeLevel.trim(),
+        room: target.room.trim(),
+      }));
+      const seenRooms = new Set<string>();
+      for (const { gradeLevel, room } of normalizedRooms) {
+        if (!gradeLevel || !room) {
+          throw new ApiError(
+            'VALIDATION_ERROR',
+            'กรุณากรอกระดับชั้น ห้อง รหัสวิชา และชื่อวิชาให้ครบถ้วน',
+          );
+        }
+        const key = roomKey(gradeLevel, room);
+        if (seenRooms.has(key)) {
+          throw new ApiError(
+            'VALIDATION_ERROR',
+            `เลือกห้อง ${gradeLevel}/${room} ซ้ำกันในรายการเดียวกัน`,
+          );
+        }
+        seenRooms.add(key);
+        if (!snapshot.hasRoom(gradeLevel, room)) {
+          throw new ApiError(
+            'VALIDATION_ERROR',
+            `ไม่พบห้อง ${gradeLevel}/${room} ในทะเบียนนักเรียนกลางของภาคเรียนนี้`,
+          );
+        }
+      }
+
+      validateMaxScoresSum(input.maxScores);
+
+      const teacherId = accountRow.user_id ?? '';
+      const normalizedCode = normalizeSubjectCode(subjectCode);
+      const existingTeacherRoomCodes = new Set(
+        snapshot.assignmentRows
+          .filter((a) => a.teacher_id === teacherId)
+          .map(
+            (a) =>
+              `${roomKey(a.grade_level ?? '', a.room ?? '')}::${normalizeSubjectCode(a.subject_code ?? '')}`,
+          ),
+      );
+      for (const { gradeLevel, room } of normalizedRooms) {
+        const dupKey = `${roomKey(gradeLevel, room)}::${normalizedCode}`;
+        if (existingTeacherRoomCodes.has(dupKey)) {
+          throw new ApiError(
+            'CONFLICT',
+            `คุณมีรายวิชา ${subjectCode} ในห้อง ${gradeLevel}/${room} ของภาคเรียนนี้อยู่แล้ว`,
+          );
+        }
+      }
+
+      const nowIso = ctx.clock.now().toISOString();
+      const initialStatuses: SubmissionStatusByPeriod = {
+        pre_midterm: 'not_started',
+        midterm: 'not_started',
+        post_midterm: 'not_started',
+        final: 'not_started',
+      };
+      const statusJson = JSON.stringify(initialStatuses);
+      const rowsToInsert: SheetRow[] = normalizedRooms.map(
+        ({ gradeLevel, room }) => ({
+          assignment_id: ctx.crypto.randomId(),
+          term_id: input.termId,
+          teacher_id: teacherId,
+          grade_level: gradeLevel,
+          room,
+          subject_code: subjectCode,
+          subject_name: subjectName,
+          max_pre_midterm: String(input.maxScores.pre_midterm),
+          max_midterm: String(input.maxScores.midterm),
+          max_post_midterm: String(input.maxScores.post_midterm),
+          max_final: String(input.maxScores.final),
+          override_unlock_json: '{}',
+          submission_status_json: statusJson,
+          submitted_at_json: '{}',
+          created_at: nowIso,
+          updated_at: nowIso,
+        }),
+      );
+
+      ctx.store.appendRows('TeachingAssignments', rowsToInsert);
+      appendAuditLog(
+        ctx,
+        teacherId,
+        rowsToInsert.length === 1
+          ? 'CREATE_TEACHING_ASSIGNMENT'
+          : 'CREATE_TEACHING_ASSIGNMENTS_BATCH',
+        rowsToInsert.length === 1
+          ? (rowsToInsert[0]?.assignment_id ?? input.termId)
+          : input.termId,
+        {
+          subjectCode,
+          subjectName,
+          rooms: normalizedRooms.map((r) => `${r.gradeLevel}/${r.room}`),
+        },
+        nowIso,
+      );
+
+      return rowsToInsert.map((row) => snapshot.toAssignmentSummary(row));
+    });
+
   return {
     listTeachingAssignments(
       token: string,
@@ -97,84 +240,20 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
     createTeachingAssignment(
       input: CreateTeachingAssignmentInput,
     ): TeachingAssignmentSummary {
-      return ctx.store.withLock(() => {
-        const accountRow = requireAuthenticatedRow(ctx, input.token);
-        if (accountRow.role !== 'teacher') {
-          throw new ApiError('FORBIDDEN', 'เฉพาะครูเท่านั้นที่สร้างรายวิชาที่สอนได้');
-        }
+      return createAssignmentsBatch({
+        token: input.token,
+        termId: input.termId,
+        rooms: [{ gradeLevel: input.gradeLevel, room: input.room }],
+        subjectCode: input.subjectCode,
+        subjectName: input.subjectName,
+        maxScores: input.maxScores,
+      })[0]!;
+    },
 
-        const gradeLevel = input.gradeLevel.trim();
-        const room = input.room.trim();
-        const subjectCode = input.subjectCode.trim();
-        const subjectName = input.subjectName.trim();
-
-        const snapshot = loadTermSnapshot(ctx.store, input.termId, {
-          includeStudents: true,
-          includeTeachers: true,
-          roomFilter: { gradeLevel, room },
-        });
-        if (!snapshot.isActive) {
-          throw new ApiError(
-            'VALIDATION_ERROR',
-            'สามารถสร้างรายวิชาที่สอนได้เฉพาะในภาคเรียนปัจจุบันเท่านั้น',
-          );
-        }
-
-        if (!gradeLevel || !room || !subjectCode || !subjectName) {
-          throw new ApiError(
-            'VALIDATION_ERROR',
-            'กรุณากรอกระดับชั้น ห้อง รหัสวิชา และชื่อวิชาให้ครบถ้วน',
-          );
-        }
-
-        if (!snapshot.hasRoom(gradeLevel, room)) {
-          throw new ApiError(
-            'VALIDATION_ERROR',
-            `ไม่พบห้อง ${gradeLevel}/${room} ในทะเบียนนักเรียนกลางของภาคเรียนนี้`,
-          );
-        }
-
-        validateMaxScoresSum(input.maxScores);
-
-        const nowIso = ctx.clock.now().toISOString();
-        const assignmentId = ctx.crypto.randomId();
-        const initialStatuses: SubmissionStatusByPeriod = {
-          pre_midterm: 'not_started',
-          midterm: 'not_started',
-          post_midterm: 'not_started',
-          final: 'not_started',
-        };
-        const row: SheetRow = {
-          assignment_id: assignmentId,
-          term_id: input.termId,
-          teacher_id: accountRow.user_id ?? '',
-          grade_level: gradeLevel,
-          room,
-          subject_code: subjectCode,
-          subject_name: subjectName,
-          max_pre_midterm: String(input.maxScores.pre_midterm),
-          max_midterm: String(input.maxScores.midterm),
-          max_post_midterm: String(input.maxScores.post_midterm),
-          max_final: String(input.maxScores.final),
-          override_unlock_json: '{}',
-          submission_status_json: JSON.stringify(initialStatuses),
-          submitted_at_json: '{}',
-          created_at: nowIso,
-          updated_at: nowIso,
-        };
-
-        ctx.store.appendRows('TeachingAssignments', [row]);
-        appendAuditLog(
-          ctx,
-          accountRow.user_id ?? '',
-          'CREATE_TEACHING_ASSIGNMENT',
-          assignmentId,
-          { subjectCode, subjectName, gradeLevel, room },
-          nowIso,
-        );
-
-        return snapshot.toAssignmentSummary(row);
-      });
+    createTeachingAssignments(
+      input: CreateTeachingAssignmentsInput,
+    ): TeachingAssignmentSummary[] {
+      return createAssignmentsBatch(input);
     },
 
     updateTeachingAssignment(
@@ -193,12 +272,12 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
           {
             includeStudents: true,
             includeTeachers: true,
+            includeAssignments: true,
             includeScores: true,
             roomFilter: {
               gradeLevel: assignmentRow.grade_level ?? '',
               room: assignmentRow.room ?? '',
             },
-            assignmentIdFilter: input.assignmentId,
           },
         );
         if (!snapshot.isActive) {
@@ -212,6 +291,20 @@ export function createAssignmentScoreService(ctx: ServiceContext) {
         const subjectName = input.subjectName.trim();
         if (!subjectCode || !subjectName) {
           throw new ApiError('VALIDATION_ERROR', 'กรุณากรอกรหัสวิชาและชื่อวิชา');
+        }
+
+        const normalizedCode = normalizeSubjectCode(subjectCode);
+        const duplicateInRoom = snapshot.assignmentRows.some(
+          (a) =>
+            a.assignment_id !== input.assignmentId &&
+            a.teacher_id === accountRow.user_id &&
+            normalizeSubjectCode(a.subject_code ?? '') === normalizedCode,
+        );
+        if (duplicateInRoom) {
+          throw new ApiError(
+            'CONFLICT',
+            `คุณมีรายวิชา ${subjectCode} ในห้อง ${assignmentRow.grade_level}/${assignmentRow.room} ของภาคเรียนนี้อยู่แล้ว`,
+          );
         }
 
         validateMaxScoresSum(input.maxScores);

@@ -12,9 +12,9 @@ import { createInMemorySheetStore } from '../src/sheetStore.js';
 import { createNodeCryptoProvider, createTestClock } from './testPorts.js';
 
 describe('Shared Action Contract & GAS Router', () => {
-  it('lists all 33 canonical actions in ACTION_NAMES', () => {
-    expect(ACTION_NAMES).toHaveLength(33);
-    expect(new Set(ACTION_NAMES).size).toBe(33);
+  it('lists all 34 canonical actions in ACTION_NAMES', () => {
+    expect(ACTION_NAMES).toHaveLength(34);
+    expect(new Set(ACTION_NAMES).size).toBe(34);
   });
 
   it('rejects unknown enum values instead of silently coercing them', () => {
@@ -71,6 +71,17 @@ describe('Shared Action Contract & GAS Router', () => {
         maxScores: { pre_midterm: 20, midterm: 'bad', post_midterm: 30, final: 30 },
       }),
     ).toThrow(/maxScores/);
+
+    expect(() =>
+      decodeActionPayload('createTeachingAssignments', {
+        token: 'tok',
+        termId: 'term-1',
+        rooms: [{ gradeLevel: 'ม.1', room: 123 }],
+        subjectCode: 'ท21101',
+        subjectName: 'ภาษาไทย',
+        maxScores: { pre_midterm: 25, midterm: 20, post_midterm: 25, final: 30 },
+      }),
+    ).toThrow(/rooms/);
 
     expect(() =>
       decodeActionPayload('saveScoreBatch', {

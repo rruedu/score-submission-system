@@ -204,6 +204,12 @@ const CACHE_POLICY: CachePolicyMap = {
       prefixes: SCORE_INVALIDATION_PREFIXES,
     }),
   },
+  createTeachingAssignments: {
+    invalidate: ([input]) => ({
+      token: input.token,
+      prefixes: SCORE_INVALIDATION_PREFIXES,
+    }),
+  },
   updateTeachingAssignment: {
     invalidate: ([input]) => ({
       token: input.token,
