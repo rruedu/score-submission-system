@@ -42,9 +42,11 @@ describe('EDU FLOW-inspired Shell, Home Overview, and Paper-Canvas Preview', () 
 
     render(<App api={api} />);
 
-    // Login card shows SCORE FLOW brand + system heading
+    // Login card shows SCORE FLOW brand + system heading + developer credit (hidden on print)
     expect(screen.getByText('SCORE FLOW')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'ระบบส่งผลคะแนน' })).toBeInTheDocument();
+    const loginCredit = screen.getByText('ผู้พัฒนาระบบ: ครูไตรรัตน์ จันทร์มาศ');
+    expect(loginCredit).toHaveClass('no-print');
 
     // Admin login -> Home Overview shows active term + all 4 periods
     await user.type(screen.getByLabelText('ชื่อผู้ใช้'), 'admin');
@@ -52,6 +54,13 @@ describe('EDU FLOW-inspired Shell, Home Overview, and Paper-Canvas Preview', () 
     await user.click(screen.getByRole('button', { name: 'เข้าสู่ระบบ' }));
 
     expect(await screen.findByText('สถานะช่วงคะแนนภาคเรียนปัจจุบัน')).toBeInTheDocument();
+    expect(
+      screen.getAllByText('ผู้พัฒนาระบบ: ครูไตรรัตน์ จันทร์มาศ').length,
+    ).toBeGreaterThanOrEqual(2);
+    expect(screen.getByRole('contentinfo')).toHaveTextContent(
+      'ผู้พัฒนาระบบ: ครูไตรรัตน์ จันทร์มาศ',
+    );
+    expect(screen.getByRole('contentinfo')).toHaveClass('no-print');
     expect(await screen.findByText('ก่อนกลางภาค')).toBeInTheDocument();
     expect(screen.getByText('เปิดรับ')).toBeInTheDocument();
     expect(screen.getByText('ปลายภาค')).toBeInTheDocument();

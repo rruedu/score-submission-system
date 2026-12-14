@@ -1,6 +1,7 @@
 {
   "name": "score-submission-system",
   "version": "0.1.0",
+  "author": "ครูไตรรัตน์ จันทร์มาศ",
   "private": true,
   "type": "module",
   "workspaces": [

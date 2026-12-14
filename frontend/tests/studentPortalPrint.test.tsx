@@ -177,6 +177,9 @@ describe('Student Portal unofficial print / Save-PDF score summary', () => {
     const { api } = await seedSchoolForStudentPrint();
 
     render(<StudentPortalApp api={api} />);
+    expect(
+      screen.getByText('ผู้พัฒนาระบบ: ครูไตรรัตน์ จันทร์มาศ'),
+    ).toHaveClass('no-print');
     await loginAsStudent(user, '69001', 'StudentPass1');
 
     expect(
@@ -209,6 +212,9 @@ describe('Student Portal unofficial print / Save-PDF score summary', () => {
     });
 
     render(<StudentPortalApp api={api} />);
+    expect(
+      screen.getByText('ผู้พัฒนาระบบ: ครูไตรรัตน์ จันทร์มาศ'),
+    ).toHaveClass('no-print');
     await loginAsStudent(user, '69001', 'StudentPass1');
 
     expect(await screen.findByText('ภาษาอังกฤษ 3')).toBeInTheDocument();
@@ -235,10 +241,13 @@ describe('Student Portal unofficial print / Save-PDF score summary', () => {
     await user.click(printButton);
     expect(printSpy).toHaveBeenCalledTimes(1);
 
-    // Interactive chrome is marked no-print for clean A4 print output
+    // Interactive chrome and developer credit footer are marked no-print for clean A4 print output
     expect(screen.getByRole('banner')).toHaveClass('no-print');
     expect(screen.getByLabelText('เลือกภาคเรียน').closest('.no-print')).toBeTruthy();
     expect(printButton.closest('.no-print')).toBeTruthy();
+    const portalFooter = screen.getByText('ผู้พัฒนาระบบ: ครูไตรรัตน์ จันทร์มาศ');
+    expect(portalFooter).toHaveClass('no-print');
+    expect(portalFooter.closest('.student-score-document')).toBeNull();
 
     // Printable header includes School Profile logo + name, term, and student identity
     const printHeader = screen.getByLabelText('หัวเอกสารสรุปผลคะแนน');

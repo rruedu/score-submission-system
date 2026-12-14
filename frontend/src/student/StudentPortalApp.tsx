@@ -4,6 +4,7 @@ import { PortalFrame } from '../app/AuthCardFrame.js';
 import { ChangePasswordForm } from '../app/ChangePasswordForm.js';
 import { BrandLogoBadge } from '../app/SchoolBrandHeader.js';
 import { SessionRestoreErrorView } from '../app/SessionRestoreErrorView.js';
+import { SYSTEM_DEVELOPER_CREDIT } from '../app/SystemDeveloperCredit.js';
 import { usePortalSession } from '../app/usePortalSession.js';
 import {
   confirmDialog,
@@ -200,6 +201,10 @@ export function StudentPortalApp({ api: rawApi }: StudentPortalAppProps) {
           />
         )}
       </main>
+
+      <footer className="app-footer no-print">
+        {SYSTEM_DEVELOPER_CREDIT}
+      </footer>
     </PortalFrame>
   );
 }

@@ -3,6 +3,7 @@ import type { SchoolProfile } from '@shared/index.js';
 import type { RetryNotice } from '../api/httpApiClient.js';
 import { RetryBanner } from './RetryBanner.js';
 import { BrandLogoBadge } from './SchoolBrandHeader.js';
+import { SYSTEM_DEVELOPER_CREDIT } from './SystemDeveloperCredit.js';
 
 interface PortalFrameProps {
   retryNotice: RetryNotice | null;
@@ -74,6 +75,10 @@ export function AuthCardLayout({
         {subtitle && <p className="subtitle auth-subtitle">{subtitle}</p>}
 
         {children}
+
+        <p className="auth-developer-credit no-print">
+          {SYSTEM_DEVELOPER_CREDIT}
+        </p>
       </section>
     </main>
   );

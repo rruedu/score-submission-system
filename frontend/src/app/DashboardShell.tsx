@@ -25,6 +25,7 @@ import {
   UsersGearIcon,
 } from './Icons.js';
 import { BrandLogoBadge } from './SchoolBrandHeader.js';
+import { SYSTEM_DEVELOPER_CREDIT } from './SystemDeveloperCredit.js';
 import { AdminDashboardView } from './admin/AdminDashboardView.js';
 import { SchoolSettingsView } from './admin/SchoolSettingsView.js';
 import { StudentRosterView } from './admin/StudentRosterView.js';
@@ -375,6 +376,7 @@ export function DashboardShell({
 
         <div className="sidebar-footer">
           <div className="sidebar-footer-caption">ระบบส่งผลคะแนน</div>
+          <div className="sidebar-developer-credit">{SYSTEM_DEVELOPER_CREDIT}</div>
         </div>
       </aside>
 
@@ -455,6 +457,10 @@ export function DashboardShell({
           )}
           {renderContent()}
         </main>
+
+        <footer className="app-footer no-print">
+          {SYSTEM_DEVELOPER_CREDIT}
+        </footer>
       </div>
     </div>
   );
